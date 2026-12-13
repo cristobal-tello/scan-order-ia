@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ScanOrderIa\Capture;
+
+use ScanOrderIa\Capture\Exception\ConfigurationException;
+
+final class ImageSourceFactory
+{
+    /**
+     * Creates an ImageSourceInterface based on configuration file path.
+     */
+    public static function fromConfigFile(string $configPath): ImageSourceInterface
+    {
+        if (!file_exists($configPath)) {
+            throw new ConfigurationException(sprintf('Devices configuration file not found: %s', $configPath));
+        }
+
+        $content = file_get_contents($configPath);
+        if ($content === false) {
+            throw new ConfigurationException(sprintf('Failed to read devices configuration file: %s', $configPath));
+        }
+
+        /** @var mixed $data */
+        $data = json_decode($content, true);
+        if (!is_array($data)) {
+            throw new ConfigurationException(sprintf('Invalid JSON in devices configuration file: %s', $configPath));
+        }
+
+        return self::fromConfigArray($data);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    public static function fromConfigArray(array $config): ImageSourceInterface
+    {
+        $activeDevice = $config['active_device'] ?? null;
+        if (!is_string($activeDevice) || $activeDevice === '') {
+            throw new ConfigurationException("Configuration missing or invalid 'active_device' key.");
+        }
+
+        /** @var mixed $devices */
+        $devices = $config['devices'] ?? null;
+        if (!is_array($devices) || !isset($devices[$activeDevice]) || !is_array($devices[$activeDevice])) {
+            throw new ConfigurationException(sprintf("Active device '%s' configuration not found in 'devices'.", $activeDevice));
+        }
+
+        /** @var array<string, mixed> $deviceConfig */
+        $deviceConfig = $devices[$activeDevice];
+        $driver = $deviceConfig['driver'] ?? 'filesystem';
+
+        if (!is_string($driver)) {
+            throw new ConfigurationException(sprintf("Invalid driver type for device '%s'.", $activeDevice));
+        }
+
+        if ($driver === 'filesystem') {
+            $inputDir = $deviceConfig['input_directory'] ?? 'tests/fixtures/samples';
+            /** @var mixed $extensions */
+            $extensions = $deviceConfig['allowed_extensions'] ?? ['jpg', 'jpeg', 'png'];
+
+            if (!is_string($inputDir) || !is_array($extensions)) {
+                throw new ConfigurationException(sprintf("Invalid parameters for filesystem device '%s'.", $activeDevice));
+            }
+
+            /** @var string[] $stringExtensions */
+            $stringExtensions = array_map(fn ($ext) => (string)$ext, $extensions);
+
+            return new FilesystemImageSource(
+                deviceName: $activeDevice,
+                inputDirectory: $inputDir,
+                allowedExtensions: $stringExtensions,
+            );
+        }
+
+        return new CameraImageSource(
+            deviceName: $activeDevice,
+            config: $deviceConfig,
+        );
+    }
+}
