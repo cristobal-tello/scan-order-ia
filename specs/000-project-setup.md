@@ -39,10 +39,15 @@ scan-order-ia/
 │   ├── 000-project-setup.md
 │   ├── 001-image-capture.md
 │   ├── 002-code-extraction.md
-│   └── 003-order-validation.md
+│   ├── 003-order-validation.md
+│   ├── 004-telemetry-logging.md
+│   └── 005-cli-orchestrator.md
 ├── src/
+│   ├── Application/
 │   ├── Capture/
+│   ├── Console/
 │   ├── Extraction/
+│   ├── Telemetry/
 │   └── Validation/
 └── tests/
     ├── Unit/
@@ -52,17 +57,19 @@ scan-order-ia/
         └── samples/
 ```
 
+> Nota: `tests/fixtures/orders.json` se incorporará en la Fase 3 (ver `specs/003-order-validation.md`); en la Fase 0 el directorio solo contiene `samples/`.
+
 ### 3.2. Requisitos de `composer.json`
 - **Nombre del paquete:** `poc/scan-order-ia`
 - **PHP mínimo:** `^8.1`
 - **Extensiones obligatorias:** `ext-imagick`, `ext-json`
 - **Dependencias de producción:**
-  - `symfony/console` (`^7.2`) para el punto de entrada CLI.
-  - `symfony/process` (`^7.2`) para la ejecución controlada y con timeout de `zbarimg`.
-  - `symfony/http-client` (`^7.2`) para llamadas a la API del proveedor de IA.
+  - `symfony/console` (`^6.4`) para el punto de entrada CLI.
+  - `symfony/process` (`^6.4`) para la ejecución controlada y con timeout de `zbarimg`.
+  - `symfony/http-client` (`^6.4`) para llamadas a la API del proveedor de IA.
 - **Dependencias de desarrollo:**
-  - `phpunit/phpunit` (`^11.5`)
-  - `phpstan/phpstan` (`^2.1`)
+  - `phpunit/phpunit` (`^10.5`)
+  - `phpstan/phpstan` (`^1.12`)
   - `friendsofphp/php-cs-fixer` (`^3.68`)
 - **Autoload PSR-4:**
   - `"ScanOrderIa\\": "src/"`

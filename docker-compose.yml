@@ -1,8 +1,12 @@
 services:
   app:
     build: .
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      - COMPOSER_HOME=/tmp/.composer
     volumes:
       - .:/app
     working_dir: /app
     env_file:
-      - .env
+      - path: .env
+        required: false
