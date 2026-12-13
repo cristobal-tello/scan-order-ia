@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: es
+early_access: false
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  high_level_summary_placeholder: "@coderabbitai summary"
+  auto_title_placeholder: "@coderabbitai"
+  poem: false
+  collapse_walkthrough: false
+  sequence_diagrams: true
+  changed_files_summary: true
+  labeling_instructions: []
+  path_filters:
+    - "!vendor/**"
+    - "!var/**"
+    - "!composer.lock"
+    - "!.php-cs-fixer.cache"
+    - "!.phpunit.result.cache"
+    - "!.env"
+    - "!.gemini/**"
+    - "!.claude/**"
+    - "!docker-compose.yml"
+    - "!Dockerfile"
+  path_instructions:
+    - path: "src/**"
+      instructions: |
+        Este proyecto sigue Spec-Driven Development (SDD).
+        Todo el codigo PHP debe tener declare(strict_types=1).
+        Los DTOs y Value Objects deben ser inmutables (final readonly o final con propiedades readonly).
+        Se sigue arquitectura Puertos y Adaptadores.
+        PHPStan nivel 9 y PSR-12 son obligatorios.
+        Namespace raiz: ScanOrderIa\ mapeado a src/.
+    - path: "tests/**"
+      instructions: |
+        Los tests se basan en especificaciones de specs/.
+        PHPUnit 10.5+. No usar mocks innecesarios.
+        Namespace: ScanOrderIa\Tests\ mapeado a tests/.
+    - path: "specs/**"
+      instructions: |
+        Las specs definen contratos, entradas, salidas, casos borde y criterios de aceptacion.
+        Documentacion en espanol. Revisar coherencia y completitud.
+
+  tools:
+    phpstan:
+      enabled: true
+    php-cs-fixer:
+      enabled: true
+
+chat:
+  auto_reply: true

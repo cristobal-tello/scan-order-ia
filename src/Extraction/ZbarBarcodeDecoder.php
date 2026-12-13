@@ -113,10 +113,7 @@ final class ZbarBarcodeDecoder implements BarcodeDecoderInterface
         }
 
         $results = [];
-        if (!isset($doc->source, $doc->source->index, $doc->source->index->symbol)) {
-            return [];
-        }
-        foreach ($doc->source->index->symbol as $symbol) {
+        foreach (($doc->source->index->symbol ?? []) as $symbol) {
             $type = (string) $symbol['type'];
             $data = trim((string) $symbol->data);
             if ($data !== '') {
