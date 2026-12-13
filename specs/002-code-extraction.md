@@ -112,26 +112,33 @@ La implementación de `SemanticParserInterface` debe forzar al modelo de IA a re
 
 ```json
 {
-  "type": "object",
+  "type": "OBJECT",
   "required": ["products"],
   "properties": {
     "products": {
-      "type": "array",
+      "type": "ARRAY",
       "items": {
-        "type": "object",
+        "type": "OBJECT",
         "required": ["sku", "batch_or_serial", "manufacturing_date", "expiration_date", "matched_raw_values", "extra_attributes"],
         "properties": {
-          "sku": { "type": "string" },
-          "batch_or_serial": { "type": ["string", "null"] },
-          "manufacturing_date": { "type": ["string", "null"], "description": "ISO 8601 YYYY-MM-DD" },
-          "expiration_date": { "type": ["string", "null"], "description": "ISO 8601 YYYY-MM-DD" },
+          "sku": { "type": "STRING" },
+          "batch_or_serial": { "type": "STRING", "nullable": true },
+          "manufacturing_date": { "type": "STRING", "nullable": true, "description": "ISO 8601 YYYY-MM-DD" },
+          "expiration_date": { "type": "STRING", "nullable": true, "description": "ISO 8601 YYYY-MM-DD" },
           "matched_raw_values": {
-            "type": "array",
-            "items": { "type": "string" }
+            "type": "ARRAY",
+            "items": { "type": "STRING" }
           },
           "extra_attributes": {
-            "type": "object",
-            "additionalProperties": true
+            "type": "ARRAY",
+            "items": {
+              "type": "OBJECT",
+              "required": ["key", "value"],
+              "properties": {
+                "key": { "type": "STRING" },
+                "value": { "type": "STRING" }
+              }
+            }
           }
         }
       }
