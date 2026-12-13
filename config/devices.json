@@ -1,0 +1,21 @@
+{
+    "active_device": "filesystem",
+    "devices": {
+        "filesystem": {
+            "driver": "filesystem",
+            "input_directory": "tests/fixtures/samples",
+            "allowed_extensions": ["jpg", "jpeg", "png"]
+        },
+        "usb_camera": {
+            "driver": "v4l2",
+            "device_path": "/dev/video0",
+            "resolution": "1920x1080",
+            "format": "mjpeg"
+        },
+        "ip_camera": {
+            "driver": "http_snapshot",
+            "snapshot_url": "http://192.168.1.100/snapshot.jpg",
+            "timeout_seconds": 5
+        }
+    }
+}

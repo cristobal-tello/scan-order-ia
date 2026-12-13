@@ -1,0 +1,86 @@
+# Especificación 000: Entorno Aislado, Estructura y Calidad Base
+
+- **Estado:** Borrador / Lista para implementar
+- **Fase:** 0
+- **Módulo:** Infraestructura, CI Local y Convenciones (`scan-order-ia`)
+
+## 1. Objetivo
+Establecer un entorno de desarrollo y ejecución 100% aislado mediante Docker para el proyecto `scan-order-ia`, asegurando que el runtime de PHP 8.1+, las dependencias del sistema para visión artificial (`imagick` y `zbar-tools`) y las herramientas de análisis estático y testing estén estandarizadas y automatizadas mediante Makefile sin instalar nada en el sistema anfitrión.
+
+## 2. Requisitos Funcionales
+1. **Aislamiento total mediante contenedores:**
+   - El sistema anfitrión únicamente requiere Docker, Docker Compose y Make.
+   - Todas las ejecuciones de PHP, Composer, PHPUnit, PHPStan y PHP-CS-Fixer se realizarán dentro del servicio `app`.
+2. **Soporte nativo de procesamiento de imagen y decodificación:**
+   - La imagen Docker debe incluir PHP 8.1 CLI (Debian Bookworm), la extensión `ext-imagick` habilitada para recortes rápidos por regiones de interés (ROI) y el paquete de sistema `zbar-tools` (`zbarimg`) para decodificación determinista de códigos 1D y QR.
+3. **Estructura de directorios SDD:**
+   - Separación estricta entre especificaciones (`specs/`), configuración (`config/`), código fuente bajo PSR-4 (`src/` -> `ScanOrderIa\`) y suite de pruebas con muestras reales (`tests/` -> `ScanOrderIa\Tests\`).
+4. **Puerta de calidad automatizada (`make check`):**
+   - Ninguna fase posterior se considerará completada si no supera en una sola ejecución: revisión de estilo PSR-12 (`php-cs-fixer`), análisis estático en nivel máximo (`phpstan` nivel 9) y tests (`phpunit`).
+
+## 3. Contrato Técnico (Estructura y Archivos Base)
+
+### 3.1. Árbol de directorios del repositorio
+```plaintext
+scan-order-ia/
+├── AGENTS.md
+├── Dockerfile
+├── docker-compose.yml
+├── Makefile
+├── composer.json
+├── phpstan.neon
+├── .php-cs-fixer.dist.php
+├── .env.example
+├── .gitignore
+├── config/
+│   ├── devices.json
+│   └── extraction.json
+├── specs/
+│   ├── 000-project-setup.md
+│   ├── 001-image-capture.md
+│   ├── 002-code-extraction.md
+│   └── 003-order-validation.md
+├── src/
+│   ├── Capture/
+│   ├── Extraction/
+│   └── Validation/
+└── tests/
+    ├── Unit/
+    ├── Integration/
+    └── fixtures/
+        ├── orders.json
+        └── samples/
+```
+
+### 3.2. Requisitos de `composer.json`
+- **Nombre del paquete:** `poc/scan-order-ia`
+- **PHP mínimo:** `^8.1`
+- **Extensiones obligatorias:** `ext-imagick`, `ext-json`
+- **Dependencias de producción:**
+  - `symfony/console` (`^7.2`) para el punto de entrada CLI.
+  - `symfony/process` (`^7.2`) para la ejecución controlada y con timeout de `zbarimg`.
+  - `symfony/http-client` (`^7.2`) para llamadas a la API del proveedor de IA.
+- **Dependencias de desarrollo:**
+  - `phpunit/phpunit` (`^11.5`)
+  - `phpstan/phpstan` (`^2.1`)
+  - `friendsofphp/php-cs-fixer` (`^3.68`)
+- **Autoload PSR-4:**
+  - `"ScanOrderIa\\": "src/"`
+  - `"ScanOrderIa\\Tests\\": "tests/"`
+
+### 3.3. Comandos obligatorios en Makefile
+- `make build`: Construye la imagen Docker con PHP 8.1, Imagick y zbar-tools.
+- `make install`: Instala dependencias de Composer dentro del contenedor.
+- `make test`: Ejecuta `vendor/bin/phpunit`.
+- `make stan`: Ejecuta `vendor/bin/phpstan analyse` (nivel 9 sobre `src` y `tests`).
+- `make cs`: Verifica estilo PSR-12 y `declare(strict_types=1);` en modo `--dry-run`.
+- `make cs-fix`: Aplica correcciones automáticas de formato.
+- `make check`: Ejecuta secuencialmente `cs`, `stan` y `test`.
+
+### 3.4. Gestión de variables de entorno y secretos
+- Las credenciales externas (como `GEMINI_API_KEY`) deben definirse en `.env` (excluido en `.gitignore`) y documentarse sin valores reales en `.env.example`.
+
+## 4. Criterios de Aceptación (Verificación de Fase 0)
+1. **Construcción limpia:** `make build` finaliza con código de salida 0.
+2. **Binarios operativos en contenedor:** Ejecutar `docker compose run --rm app zbarimg --version` y `docker compose run --rm app php -m | grep imagick` confirman que ambos componentes están disponibles.
+3. **Autoload y calidad operativos:** `make install` genera `vendor/autoload.php` sin errores y `make check` se ejecuta correctamente sobre la estructura inicial.
