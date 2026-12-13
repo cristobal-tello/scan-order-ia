@@ -18,7 +18,7 @@ test: setup-env
 	$(DOCKER_RUN) vendor/bin/phpunit
 
 stan: setup-env
-	$(DOCKER_RUN) vendor/bin/phpstan analyse
+	$(DOCKER_RUN) vendor/bin/phpstan analyse --memory-limit=512M
 
 cs: setup-env
 	$(DOCKER_RUN) vendor/bin/php-cs-fixer fix --dry-run --diff

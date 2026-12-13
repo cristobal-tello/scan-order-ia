@@ -1,21 +1,19 @@
 {
-    "roi": {
-        "order_region": {
-            "x": 0.55,
-            "y": 0.0,
-            "width": 0.45,
-            "height": 0.25
-        },
-        "products_region": {
-            "x": 0.0,
-            "y": 0.0,
-            "width": 0.55,
-            "height": 1.0
-        }
+    "order_region": {
+        "x": 0.40,
+        "y": 0.0,
+        "width": 0.60,
+        "height": 0.50
+    },
+    "order_barcode": {
+        "symbology": "CODE-39",
+        "year_prefix_digits": 2,
+        "transition_days_into_new_year": 30
     },
     "decoder": {
         "binary": "zbarimg",
-        "timeout_seconds": 10
+        "timeout_seconds": 10,
+        "bands": 10
     },
     "ai": {
         "provider": "gemini",

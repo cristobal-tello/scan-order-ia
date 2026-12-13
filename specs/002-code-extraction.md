@@ -1,4 +1,4 @@
-# Especificación 002: Extracción Híbrida de Códigos (ROI + zbarimg + IA)
+# Especificación 002: Extracción Híbrida de Códigos (zbarimg + IA)
 
 - **Estado:** Borrador / Lista para implementar
 - **Fase:** 2
@@ -6,53 +6,55 @@
 - **Depende de:** `ScanOrderIa\Capture\CapturedImage` (Spec 001)
 
 ## 1. Objetivo
-Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos QR presentes en una captura de encuadre fijo (`CapturedImage`), separando el código de barras del número de pedido (esquina superior derecha) de los códigos asociados a los productos (columna izquierda de arriba hacia abajo) mediante un flujo híbrido que prioriza librerías deterministas (Imagick + zbarimg) y emplea IA (Gemini) para normalización semántica, agrupación espacial y respaldo visual.
+Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos QR presentes en una captura de encuadre fijo (`CapturedImage`) correspondiente a material óptico (cajas de lentillas, cajas de soluciones de mantenimiento, estuches para guardar lentillas, etc.), identificando el código de pedido (`CODE-39` en el cuadrante superior derecho con prefijo de año) y extrayendo los datos de los productos cuyos códigos pueden ubicarse en cualquier cuadrante de la imagen mediante un flujo híbrido (zbarimg + IA con respaldo visual).
 
 ## 2. Requisitos Funcionales
-1. **Recorte por Regiones de Interés (ROI) configurables (`config/extraction.json`):**
-   - El sistema debe definir mediante coordenadas porcentuales (`x`, `y`, `width`, `height` en rango `0.0` a `1.0`) dos zonas obligatorias:
-     - `order_region`: Cuadrante superior derecho (contiene exclusivamente un código de barras 1D con el número de pedido).
-     - `products_region`: Franja izquierda de arriba hacia abajo (contiene los códigos 1D y/o QR de los productos).
-   - Nunca se deben hardcodear coordenadas en píxeles en el dominio.
-2. **Decodificación determinista (`zbarimg`):**
-   - Sobre cada recorte generado se ejecutará `zbarimg` para obtener la simbología (`CODE-128`, `EAN-13`, `QR-Code`, etc.), el valor textual crudo exacto y las coordenadas relativas de detección dentro de la imagen.
-   - En `order_region`, la extracción del número de pedido es estrictamente determinista vía `zbarimg` (debe ser un código de barras 1D; nunca un QR).
-   - En `products_region`, las coordenadas verticales (`Y`) de cada código detectado permitirán agrupar códigos cercanos verticalmente que pertenezcan a un mismo producto (ya que un producto puede tener un código de barras, un QR o ambos) y mantener el orden de lectura de arriba hacia abajo.
-3. **Normalización semántica y respaldo visual mediante IA (`fallback_only`):**
-   - El comportamiento de la IA se controla mediante el flag booleano `ai.fallback_only` en `config/extraction.json`:
-     - **`fallback_only: false`** (Modo híbrido completo - por defecto): Siempre envía los resultados crudos de `zbarimg` (`$rawCodes`) junto con la imagen recortada de `products_region` al proveedor de IA para normalizar tramas (GS1-128, JSON, URLs, texto delimitado), consolidar pares Barras+QR y rescatar visualmente cualquier código que `zbarimg` no haya podido decodificar.
-     - **`fallback_only: true`** (Modo bajo demanda): Si `zbarimg` decodifica códigos simples/directos sin ambigüedad, un parser local determinista construye los `ExtractedProduct` sin consumir tokens de IA. La llamada a IA se dispara únicamente cuando `zbarimg` devuelve `[]` (respaldo visual total) o cuando las cadenas crudas requieren interpretación semántica compleja.
-   - **Regla de Respaldo Visual ante fallo de `zbarimg`:** Si `zbarimg` devuelve una lista vacía (`[]`) en `products_region`, el extractor no debe abortar inmediatamente; debe invocar `SemanticParserInterface::parseProducts([], $productsRegionImagePath)` para que la IA analice visualmente la imagen recortada. Solo si tanto `zbarimg` como la IA devuelven cero productos se lanzará `NoProductsDetectedException`.
-4. **Campos obligatorios y opcionales por producto:**
-   - **Obligatorios:** `sku` (identificador de artículo), `rawCodes` (lista de cadenas crudas asociadas a ese producto; puede ser vacía `[]` si el producto fue rescatado exclusivamente por lectura visual de IA).
-   - **Opcionales (extraer si están presentes en alguno de los códigos o etiquetas del producto, `null` si no existen):**
-     - `batchOrSerial`: Número de lote o número de serie.
+1. **Identificación del código de pedido:**
+   - El número de pedido se encuentra en un código de barras con simbología `CODE-39` ubicado aproximadamente en el cuadrante superior derecho (región `order_region` calibrada en `config/extraction.json`: `x: 0.40, y: 0.0, width: 0.60, height: 0.50`).
+   - Su valor debe comenzar por las 2 últimas cifras del año en curso (ej. `26` en 2026, `27` en 2027). Durante una ventana de transición configurable al inicio de cada año (`transition_days_into_new_year: 30`), se aceptarán también códigos que comiencen por las 2 últimas cifras del año anterior para cubrir pedidos generados en los días previos al cambio de año.
+   - **Selección:** Se toma el primer `CODE-39` cuyo valor empiece por el prefijo de año esperado. Si existen dos códigos `CODE-39` válidos distintos, se elige el primero (limitación documentada de la PoC). Si no hay ninguno válido, se lanza `OrderCodeNotFoundException`.
+   - **Exclusión:** Todo código detectado en la imagen cuyo `data` coincida exactamente con el número de pedido validado se descarta de la lista de códigos de producto.
+2. **Códigos de producto en cualquier cuadrante:**
+   - Los códigos de barras y/o códigos QR correspondientes a los productos (cajas de lentillas, soluciones, estuches, etc.) pueden aparecer en cualquiera de los cuatro cuadrantes (arriba-izquierda, arriba-derecha, abajo-izquierda o abajo-derecha), excluyendo el código de pedido validado.
+   - Cada producto puede tener un código de barras, un código QR o ambos (incluso separados en la imagen).
+3. **Decodificación determinista (`zbarimg`) con bandas horizontales:**
+   - Se ejecutará `zbarimg` sobre la imagen completa y adicionalmente en N bandas horizontales configurables (`decoder.bands`, por defecto `10`). Cada banda es una franja horizontal de altura `image_height / bands`.
+   - `centerY` de cada código se calcula como el centro de la banda donde se detecta. Si un código solo aparece en la pasada completa pero en ninguna banda, `centerY = 0`.
+   - Se deduplican resultados por par `(symbology, data)`: un mismo código detectado en la pasada completa y en una banda cuenta una sola vez, conservando el `centerY` de la banda.
+   - Para el recorte de `order_region` se usa `ImageCropperInterface` con Imagick.
+4. **Normalización semántica y respaldo visual mediante IA (`fallback_only`):**
+   - El comportamiento de la IA se controla mediante `ai.fallback_only` en `config/extraction.json`:
+     - **`fallback_only: false`** (Modo híbrido completo - por defecto): Envía los códigos crudos detectados junto con la imagen al proveedor de IA bajo un JSON Schema estricto para consolidar códigos (barras + QR de un mismo producto), normalizar campos y rescatar visualmente códigos o etiquetas no decodificados por `zbarimg`.
+     - **`fallback_only: true`** (Modo bajo demanda): Resuelve localmente los casos simples sin ambigüedad y llama a la IA únicamente si `zbarimg` no detecta códigos o si hay tramas complejas/ambiguas.
+   - **Regla de Respaldo Visual ante fallo de `zbarimg`:** Si `zbarimg` devuelve una lista vacía (`[]`) para los códigos de producto, el extractor no debe abortar de inmediato; debe invocar a la IA con la imagen para intentar leer e identificar los productos visualmente. Solo si tras ambos pasos no hay productos identificables se lanzará `NoProductsDetectedException`.
+5. **Campos por producto (dominio óptico):**
+   - **Obligatorios:** `sku` (identificador de artículo), `rawCodes` (lista de códigos crudos asociados; puede ser vacía `[]` si fue rescatado exclusivamente por visión IA).
+   - **Opcionales (`null` si no constan):**
+     - `batchOrSerial`: Número de lote o serie.
      - `manufacturingDate`: Fecha de fabricación normalizada en formato ISO-8601 (`YYYY-MM-DD`).
      - `expirationDate`: Fecha de caducidad normalizada en formato ISO-8601 (`YYYY-MM-DD`).
-     - `extraAttributes`: Mapa clave-valor (`array<string, string|int|float|bool>`) para cualquier otro dato codificado relevante (peso, variante, cantidad, proveedor, origen de lectura visual, etc.).
+     - `extraAttributes`: Mapa clave-valor (`array<string, scalar>`) con otros datos relevantes (ej. `category`: `"contact_lenses"` | `"solution"` | `"lens_case"` | `"other"`, `power`, `base_curve`, `diameter`, `volume_ml`, `pack_size`, etc.).
 
 ## 3. Contrato Técnico (Interfaces, Config y DTOs)
 
 ### 3.1. Esquema de Configuración (`config/extraction.json`)
 ```json
 {
-    "roi": {
-        "order_region": {
-            "x": 0.55,
-            "y": 0.0,
-            "width": 0.45,
-            "height": 0.25
-        },
-        "products_region": {
-            "x": 0.0,
-            "y": 0.0,
-            "width": 0.55,
-            "height": 1.0
-        }
+    "order_region": {
+        "x": 0.40,
+        "y": 0.0,
+        "width": 0.60,
+        "height": 0.50
+    },
+    "order_barcode": {
+        "symbology": "CODE-39",
+        "year_prefix_digits": 2,
+        "transition_days_into_new_year": 30
     },
     "decoder": {
         "binary": "zbarimg",
-        "timeout_seconds": 10
+        "timeout_seconds": 10,
+        "bands": 10
     },
     "ai": {
         "provider": "gemini",
@@ -66,18 +68,20 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
 
 ### 3.2. Contratos PHP (namespace `ScanOrderIa\Extraction`)
 
-**`BoundingBox`** (Value Object `final readonly`):
+> **Nota PHP 8.1:** Todos los DTOs y Value Objects se declaran como `final class` con propiedades `readonly` en el constructor (no `final readonly class`, que requiere PHP 8.2).
+
+**`BoundingBox`** (Value Object `final class` con propiedades `readonly`):
 - `public float $x`
 - `public float $y`
 - `public float $width`
 - `public float $height`
 
-**`RawDecodedCode`** (DTO `final readonly`):
-- `public string $symbology` (Ej. `"QR-Code"`, `"CODE-128"`)
+**`RawDecodedCode`** (DTO `final class` con propiedades `readonly`):
+- `public string $symbology` (Ej. `"QR-Code"`, `"CODE-39"`)
 - `public string $data` (Cadena exacta decodificada)
-- `public int $centerY` (Posición vertical relativa para ordenación top-to-bottom)
+- `public int $centerY` (Centro de la banda horizontal donde se detectó; `0` si solo se detectó en la pasada completa)
 
-**`ExtractedProduct`** (DTO `final readonly`):
+**`ExtractedProduct`** (DTO `final class` con propiedades `readonly`):
 - `public string $sku`
 - `public ?string $batchOrSerial`
 - `public ?string $manufacturingDate` (Formato `YYYY-MM-DD` o `null`)
@@ -85,7 +89,7 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
 - `public array $rawCodes` (`list<RawDecodedCode>`)
 - `public array $extraAttributes` (`array<string, scalar>`)
 
-**`ExtractionResult`** (DTO `final readonly`):
+**`ExtractionResult`** (DTO `final class` con propiedades `readonly`):
 - `public string $orderNumber`
 - `public RawDecodedCode $rawOrderCode`
 - `public array $products` (`list<ExtractedProduct>`)
@@ -95,13 +99,13 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
 - `public function crop(string $imagePath, BoundingBox $region): string;` (Devuelve ruta a imagen temporal recortada).
 
 **`BarcodeDecoderInterface`:**
-- `public function decode(string $imagePath): array;` (Devuelve `list<RawDecodedCode>`).
+- `public function decode(string $imagePath): array;` (Devuelve `list<RawDecodedCode>`. Ejecuta pasada completa + bandas horizontales, deduplica por `(symbology, data)`).
 
 **`SemanticParserInterface`:**
-- `public function parseProducts(array $rawCodes, string $productsRegionImagePath): array;` (Recibe `list<RawDecodedCode>` —posiblemente vacía— y la ruta al recorte de productos; devuelve `list<ExtractedProduct>`).
+- `public function parseProducts(array $rawCodes, string $imagePath): array;` (Recibe `list<RawDecodedCode>` —posiblemente vacía— y la ruta a la imagen; devuelve `list<ExtractedProduct>`).
 
 **`CodeExtractorInterface`:**
-- `public function extract(CapturedImage $image): ExtractionResult;`
+- `public function extract(CapturedImage $image, ?\DateTimeImmutable $referenceDate = null): ExtractionResult;`
 
 ## 4. Esquema JSON de Respuesta de IA (Structured Output)
 La implementación de `SemanticParserInterface` debe forzar al modelo de IA a responder estrictamente bajo este contrato JSON:
@@ -123,8 +127,7 @@ La implementación de `SemanticParserInterface` debe forzar al modelo de IA a re
           "expiration_date": { "type": ["string", "null"], "description": "ISO 8601 YYYY-MM-DD" },
           "matched_raw_values": {
             "type": "array",
-            "items": { "type": "string" },
-            "description": "Cadenas crudas de zbarimg asociadas a este producto, o vacío si se extrajo visualmente"
+            "items": { "type": "string" }
           },
           "extra_attributes": {
             "type": "object",
@@ -139,19 +142,18 @@ La implementación de `SemanticParserInterface` debe forzar al modelo de IA a re
 
 ## 5. Manejo de Errores y Casos Borde
 - **Excepciones de dominio** bajo `ScanOrderIa\Extraction\Exception`:
-  - `OrderCodeNotFoundException`: No se detecta ningún código de barras en `order_region`, o el código detectado es un QR en lugar de un código de barras 1D.
-  - `NoProductsDetectedException`: Ni `zbarimg` ni el respaldo visual de IA (`SemanticParserInterface`) logran identificar ningún producto en `products_region`.
-  - `DecoderExecutionException`: Error al invocar `zbarimg` o tiempo de espera agotado.
-  - `AiParsingException`: Error de red/API con el proveedor de IA, timeout o respuesta que no cumple el JSON Schema esperado.
-- **Limpieza de temporales:** Los recortes generados en disco durante `extract()` deben eliminarse en un bloque `finally` antes de retornar o lanzar excepción.
+  - `OrderCodeNotFoundException`: No existe un código `CODE-39` válido en `order_region` o su prefijo no coincide con el año en curso (ni con el año anterior dentro de la ventana de transición configurada).
+  - `NoProductsDetectedException`: Ni `zbarimg` ni la IA identifican productos en la imagen.
+  - `DecoderExecutionException`: Fallo de ejecución o timeout de `zbarimg`.
+  - `AiParsingException`: Error de comunicación o respuesta inválida/fuera de esquema de la IA.
+- **Limpieza de temporales:** Cualquier recorte temporal generado en disco debe borrarse en un bloque `finally`.
+- **Limitación PoC:** Si existen dos códigos `CODE-39` válidos con prefijo de año correcto en `order_region`, se selecciona el primero. Esto se documenta como limitación conocida.
 
 ## 6. Criterios de Aceptación (Tests obligatorios)
-1. **Validación de ROI (`ImageCropper`):** Dado una imagen de 1000x1000 y un `BoundingBox(0.55, 0.0, 0.45, 0.25)`, genera un recorte exacto de 450x250 píxeles.
-2. **Rechazo de QR en zona de pedido:** Si `order_region` contiene únicamente un código con simbología `QR-Code`, el extractor lanza `OrderCodeNotFoundException`.
-3. **Respaldo visual cuando `zbarimg` devuelve `[]`:** Si `BarcodeDecoderInterface::decode()` retorna `[]` en `products_region`, el extractor delega en `SemanticParserInterface::parseProducts([], $cropPath)` y devuelve los productos rescatados visualmente. Si la IA también retorna `[]`, lanza `NoProductsDetectedException`.
-4. **Comportamiento del flag `fallback_only`:**
-   - Con `fallback_only: false`, siempre invoca `SemanticParserInterface`.
-   - Con `fallback_only: true`, omite la llamada a IA si `zbarimg` ya devolvió códigos simples estructurables localmente, y la invoca únicamente si `zbarimg` falla (`[]`) o detecta tramas complejas.
-5. **Agrupación de producto con doble código (Barras + QR):** Cuando un mismo producto presenta un código de barras con el SKU y un QR con lote y fecha de caducidad, `ExtractionResult` consolida ambos en un único `ExtractedProduct` con `rawCodes` conteniendo los 2 códigos.
-6. **Normalización de fechas y atributos:** Cadenas en formato compacto (ej. `261231` o `31/12/2026`) se normalizan a `2026-12-31`, y campos adicionales no estándar se preservan en `extraAttributes`.
-7. **Suite de Regresión sobre muestras reales (`tests/fixtures/samples/`):** Procesando las 3 fotos reales, los `ExtractionResult` generados coinciden al 100% con los ficheros `.json` de referencia.
+1. **Validación de pedido CODE-39 y prefijo de año:** Acepta `2612345` en 2026; acepta tanto `26...` como `27...` durante los primeros 30 días de 2027 según `transition_days_into_new_year`; rechaza códigos QR, simbologías no CODE-39 o prefijos fuera de rango lanzando `OrderCodeNotFoundException`.
+2. **Exclusión del código de pedido:** El código de pedido validado no aparece en la lista de códigos de producto.
+3. **Deduplicación por bandas:** Un código detectado en la pasada completa y en la banda 3 aparece una sola vez en el resultado con `centerY` correspondiente a la banda.
+4. **Códigos de producto repartidos en distintos cuadrantes:** Detecta y asocia correctamente códigos situados en cualquiera de los 4 cuadrantes.
+5. **Respaldo visual cuando `zbarimg` devuelve `[]`:** Invoca a la IA con la imagen cuando no hay lecturas de `zbarimg` y devuelve los productos rescatados; lanza `NoProductsDetectedException` si la IA tampoco detecta ninguno.
+6. **Comportamiento de `fallback_only`:** Respeta tanto `fallback_only: false` como `fallback_only: true`.
+7. **Regresión sobre las 3 muestras reales:** Coincidencia con los resultados esperados de las 3 fotos de prueba (pendiente de ground truth JSON).
