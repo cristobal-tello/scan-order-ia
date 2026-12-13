@@ -4,4 +4,3 @@
 .env
 .phpunit.result.cache
 .gemini/
-composer.lock
