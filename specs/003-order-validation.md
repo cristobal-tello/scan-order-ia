@@ -1,6 +1,6 @@
 # Especificación 003: Motor de Validación de Pedidos e Inventario
 
-- **Estado:** Borrador / Lista para implementar
+- **Estado:** Implementado / Verificado en unitarios y en modo offline. Incluye el paso adicional de reconciliación con datos de producción (Fase 3). Lo que no cubra producción se completa en la Fase 4 (ver `plans/fase-4-validacion-hibrida.md`).
 - **Fase:** 3
 - **Módulo:** `ScanOrderIa\Validation`
 - **Depende de:** `ScanOrderIa\Extraction\ExtractionResult` (Spec 002)
@@ -67,28 +67,31 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 - `case BATCH_MISMATCH = 'batch_mismatch';`
 - `case EXPIRED_PRODUCT = 'expired_product';`
 
-**`ExpectedOrderLine`** (DTO `final readonly`):
+**`ExpectedOrderLine`** (DTO `final class` con propiedades `readonly`):
 - `public string $sku`
 - `public int $quantity`
 - `public ?string $expectedBatch`
 
-**`ExpectedOrder`** (DTO `final readonly`):
+**`ExpectedOrder`** (DTO `final class` con propiedades `readonly`):
 - `public string $orderNumber`
 - `public array $lines` (`list<ExpectedOrderLine>`)
 
-**`ValidationDiscrepancy`** (DTO `final readonly`):
+**`ValidationDiscrepancy`** (DTO `final class` con propiedades `readonly`):
 - `public DiscrepancyType $type`
 - `public ?string $sku`
 - `public string $message`
 - `public array $context` (`array<string, scalar|null>`, ej. `['expected' => 2, 'actual' => 1]`)
 
-**`ValidationReport`** (DTO `final readonly`):
+**`ValidationReport`** (DTO `final class` con propiedades `readonly`):
 - `public string $orderNumber`
 - `public ValidationStatus $status`
 - `public bool $isValid`
 - `public array $extractedProducts` (`list<ExtractedProduct>`)
 - `public array $discrepancies` (`list<ValidationDiscrepancy>`)
 - `public \DateTimeImmutable $validatedAt`
+- `public int $expectedUnits` (suma de cantidades esperadas del pedido; `0` si el pedido no existe)
+- `public int $matchedUnits` (unidades detectadas que coinciden en SKU, lote exigido y no están caducadas, hasta el máximo esperado por línea)
+- `public ?ExpectedOrder $expectedOrder` (pedido consultado; `null` si no existe)
 
 **`OrderRepositoryInterface`:**
 - `public function findByOrderNumber(string $orderNumber): ?ExpectedOrder;`
@@ -100,7 +103,22 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 - **Excepciones de dominio** bajo `ScanOrderIa\Validation\Exception`:
   - `OrderRepositoryException`: Error de lectura, permisos o JSON corrupto en el repositorio de pedidos.
 - **Normalización de claves:** La comparación de `orderNumber`, `sku` y `batch` debe ignorar espacios en blanco laterales (`trim`) y ser insensible a mayúsculas/minúsculas (`strtoupper`) para evitar falsos negativos por diferencias de formato entre códigos de barras y ERP.
+- **Canonicalización GTIN (Fase 3, paso adicional):** los SKU numéricos con longitud GTIN estándar (`8`, `12`, `13` o `14`) se normalizan a GTIN-14 con ceros a la izquierda antes de comparar. Sin esta regla, un UPC-A/EAN-13 devuelto por la IA no coincide con el GTIN-14 del pedido y produce falsos `MISSING_PRODUCT`/`UNEXPECTED_PRODUCT`. La fuente preferente para confirmar los formatos y valores reales es el programa de producción; Gemini solo cubre lo que producción no aporte.
 - **Múltiples discrepancias simultáneas:** El validador no debe detenerse en el primer error; debe evaluar todas las líneas y devolver la lista completa de discrepancias en un único `ValidationReport`.
+
+### 4.1. Decisiones de interpretación (Fase 3)
+
+1. **SKU ausente vs. cantidad distinta:**
+   - SKU esperado que no aparece en la captura ⇒ `MISSING_PRODUCT`.
+   - SKU detectado que no pertenece al pedido ⇒ `UNEXPECTED_PRODUCT`.
+   - SKU presente en ambos lados con cantidad distinta (de menos **o de más**) ⇒ `QUANTITY_MISMATCH` con contexto `['expected' => n, 'actual' => m]`.
+2. **Lotes:** solo se comprueban si `expectedBatch !== null`. Se comparan todas las unidades detectadas de ese SKU; si alguna no coincide (incluido lote `null`), se emite **una** discrepancia `BATCH_MISMATCH` por SKU con el lote esperado y los detectados en `context`.
+3. **Caducidad:** comparación por fecha (`Y-m-d`), sin horas. `expirationDate < referenceDate` ⇒ `EXPIRED_PRODUCT`; el mismo día no está caducado. Una fecha con formato inválido se ignora (se trata como metadato ausente).
+4. **Normalización:** `orderNumber`, `sku` y `batch` se comparan con `strtoupper(trim(...))`. La agrupación usa la clave normalizada, pero el informe conserva los `ExtractedProduct` originales y su orden.
+5. **Orden determinista del informe:** primero `ORDER_NOT_FOUND` (si aplica), después las líneas del pedido en su orden, después los SKU sobrantes ordenados alfabéticamente.
+6. **Líneas duplicadas:** un pedido con el mismo SKU repetido (normalizado) o dos pedidos cuya clave normalizada coincida se considera fixture inválido y lanza `OrderRepositoryException`.
+7. **Muestra sin pedido:** `sample_004.jpg` no contiene código de pedido válido; el flujo falla en Extracción (`OrderCodeNotFoundException`) y no genera `ValidationReport`.
+8. **Canonicalización GTIN:** se aplica la regla de §4 (longitudes 8/12/13/14 → GTIN-14) de forma consistente en repositorio, validador y auditoría. El resto de SKU se comparan en mayúsculas y sin espacios. Los formatos y valores reales se confirman con los datos del programa de producción (paso adicional de Fase 3); Gemini solo cubre lo que producción no aporte.
 
 ## 5. Criterios de Aceptación (Tests obligatorios)
 1. **Pedido 100% válido:** Todos los SKUs, cantidades y lotes coinciden y ningún producto está caducado. Devuelve `status === ValidationStatus::VALID` y `discrepancies === []`.
@@ -108,4 +126,6 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 3. **Producto faltante y sobrante en la misma captura:** El pedido espera `[SKU-A (x1), SKU-B (x1)]` pero la foto contiene `[SKU-A (x1), SKU-C (x1)]`. Devuelve `INVALID` con dos discrepancias: `MISSING_PRODUCT` (SKU-B) y `UNEXPECTED_PRODUCT` (SKU-C).
 4. **Discrepancia de cantidad:** El pedido espera 2 unidades de SKU-A y solo se detecta 1. Devuelve `INVALID` con `QUANTITY_MISMATCH` (`expected: 2, actual: 1`).
 5. **Producto caducado:** El producto tiene `expirationDate = '2026-01-15'` y `referenceDate = '2026-12-13'`. Devuelve `INVALID` con `EXPIRED_PRODUCT` para ese SKU.
-6. **Validación integral E2E sobre las 3 muestras:** Al ejecutar el flujo completo desde las 3 imágenes de muestra contra `tests/fixtures/orders.json`, los informes generados coinciden con los resultados esperados de la PoC.
+6. **Validación integral E2E sobre las 6 muestras:** Al ejecutar el flujo completo desde las 6 imágenes de muestra (`sample_001`–`sample_006`) contra `tests/fixtures/orders.json`, los informes generados coinciden con los resultados esperados de la PoC. La ground truth se reconcilia primero con los datos del programa de producción (paso adicional de Fase 3); lo que no cubra producción se verifica en modo offline y, si depende de IA, en la Fase 4. *Nota: `sample_001`–`sample_003` son las originales; el cliente añadió `sample_004`–`sample_006` durante la Fase 3.*
+
+> **Requisito de cierre:** `tests/fixtures/orders.json` contiene los números de pedido reales de las 6 muestras. Los SKU, lotes y caducidades se confirman contra la respuesta real de Gemini en la Fase 4; hasta entonces, los valores del fixture son la hipótesis de trabajo documentada en `tests/fixtures/ground_truth/README.md`.

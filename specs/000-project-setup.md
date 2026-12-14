@@ -1,6 +1,6 @@
 # Especificación 000: Entorno Aislado, Estructura y Calidad Base
 
-- **Estado:** Borrador / Lista para implementar
+- **Estado:** Implementado / Verificado
 - **Fase:** 0
 - **Módulo:** Infraestructura, CI Local y Convenciones (`scan-order-ia`)
 
@@ -67,6 +67,7 @@ scan-order-ia/
   - `symfony/console` (`^6.4`) para el punto de entrada CLI.
   - `symfony/process` (`^6.4`) para la ejecución controlada y con timeout de `zbarimg`.
   - `symfony/http-client` (`^6.4`) para llamadas a la API del proveedor de IA.
+  - `vlucas/phpdotenv` (`^5.6`) para la carga de `.env` desde `bin/console` (ver Spec 005).
 - **Dependencias de desarrollo:**
   - `phpunit/phpunit` (`^10.5`)
   - `phpstan/phpstan` (`^1.12`)

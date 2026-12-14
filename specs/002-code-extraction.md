@@ -1,6 +1,6 @@
 # Especificación 002: Extracción Híbrida de Códigos (zbarimg + IA)
 
-- **Estado:** Borrador / Lista para implementar
+- **Estado:** Implementado / Verificado en modo offline. La verificación híbrida real con Gemini se completa en la Fase 4 (ver `plans/fase-4-validacion-hibrida.md`).
 - **Fase:** 2
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** `ScanOrderIa\Capture\CapturedImage` (Spec 001)
@@ -23,7 +23,9 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
    - Se deduplican resultados por par `(symbology, data)`: un mismo código detectado en la pasada completa y en una banda cuenta una sola vez, conservando el `centerY` de la banda.
    - Para el recorte de `order_region` se usa `ImageCropperInterface` con Imagick.
 4. **Normalización semántica y respaldo visual mediante IA (`fallback_only`):**
-   - El comportamiento de la IA se controla mediante `ai.fallback_only` en `config/extraction.json`:
+   - El comportamiento de la IA se controla mediante `ai.enabled` y `ai.fallback_only` en `config/extraction.json`:
+     - **`ai.enabled: false`** (Modo determinista / offline): Sustituye el parser de IA por `NullSemanticParser`. Si `zbarimg` no detecta productos, se lanza `NoProductsDetectedException` sin hacer llamadas de red. Pensado para tests E2E offline y ejecuciones sin API key.
+     - **`ai.enabled: true`** (por defecto): Se aplica la política de `fallback_only` descrita a continuación.
      - **`fallback_only: false`** (Modo híbrido completo - por defecto): Envía los códigos crudos detectados junto con la imagen al proveedor de IA bajo un JSON Schema estricto para consolidar códigos (barras + QR de un mismo producto), normalizar campos y rescatar visualmente códigos o etiquetas no decodificados por `zbarimg`.
      - **`fallback_only: true`** (Modo bajo demanda): Resuelve localmente los casos simples sin ambigüedad y llama a la IA únicamente si `zbarimg` no detecta códigos o si hay tramas complejas/ambiguas.
    - **Regla de Respaldo Visual ante fallo de `zbarimg`:** Si `zbarimg` devuelve una lista vacía (`[]`) para los códigos de producto, el extractor no debe abortar de inmediato; debe invocar a la IA con la imagen para intentar leer e identificar los productos visualmente. Solo si tras ambos pasos no hay productos identificables se lanzará `NoProductsDetectedException`.
@@ -59,6 +61,7 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
     "ai": {
         "provider": "gemini",
         "model": "gemini-2.5-flash",
+        "enabled": true,
         "fallback_only": false,
         "temperature": 0.0,
         "timeout_seconds": 30
@@ -94,6 +97,7 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
 - `public RawDecodedCode $rawOrderCode`
 - `public array $products` (`list<ExtractedProduct>`)
 - `public \DateTimeImmutable $extractedAt`
+- `public bool $aiInvoked` (`true` si se invocó al parser semántico de IA; `false` en modo determinista local)
 
 **`ImageCropperInterface`:**
 - `public function crop(string $imagePath, BoundingBox $region): string;` (Devuelve ruta a imagen temporal recortada).
@@ -162,5 +166,5 @@ La implementación de `SemanticParserInterface` debe forzar al modelo de IA a re
 3. **Deduplicación por bandas:** Un código detectado en la pasada completa y en la banda 3 aparece una sola vez en el resultado con `centerY` correspondiente a la banda.
 4. **Códigos de producto repartidos en distintos cuadrantes:** Detecta y asocia correctamente códigos situados en cualquiera de los 4 cuadrantes.
 5. **Respaldo visual cuando `zbarimg` devuelve `[]`:** Invoca a la IA con la imagen cuando no hay lecturas de `zbarimg` y devuelve los productos rescatados; lanza `NoProductsDetectedException` si la IA tampoco detecta ninguno.
-6. **Comportamiento de `fallback_only`:** Respeta tanto `fallback_only: false` como `fallback_only: true`.
-7. **Regresión sobre las 3 muestras reales:** Coincidencia con los resultados esperados de las 3 fotos de prueba (pendiente de ground truth JSON).
+6. **Comportamiento de `fallback_only` y `ai.enabled`:** Respeta tanto `fallback_only: false` como `fallback_only: true`; con `ai.enabled: false` no realiza llamadas de red y lanza `NoProductsDetectedException` si no hay códigos de producto deterministas.
+7. **Regresión sobre las 6 muestras reales:** Coincidencia con los resultados esperados de las 6 fotos de prueba. La ejecución determinista y el modo offline quedan cubiertos en la Fase 3; la reconciliación con la respuesta real de Gemini y la ground truth definitiva se completan en la Fase 4. *Nota: `sample_001`–`sample_003` son las originales; el cliente añadió `sample_004`–`sample_006` durante la Fase 3.*

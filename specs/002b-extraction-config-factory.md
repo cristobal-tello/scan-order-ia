@@ -1,6 +1,6 @@
 # Especificación 002b: ExtractionConfig + ExtractionFactory
 
-- **Estado:** Lista para implementar
+- **Estado:** Implementado / Verificado
 - **Fase:** 2
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** Spec 002 (contratos, DTOs y config/extraction.json ya definidos)

@@ -1,6 +1,6 @@
 # Especificación 002a: GeminiSemanticParser (Implementación real de SemanticParserInterface)
 
-- **Estado:** Lista para implementar
+- **Estado:** Implementado / Verificado con dobles de prueba. La llamada real a Gemini con clave válida se verifica en la Fase 4 (ver `plans/fase-4-validacion-hibrida.md`).
 - **Fase:** 2
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** Spec 002 (contratos, DTOs y JSON Schema ya definidos)

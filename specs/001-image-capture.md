@@ -57,13 +57,19 @@ Proveer un mecanismo desacoplado para obtener la imagen de entrada del sistema (
 - El constructor valida que el archivo exista; lanza `\InvalidArgumentException` si no.
 
 **`ImageSourceInterface`:**
-- `public function capture(?string $imagePath = null): CapturedImage;` (Si se proporciona `$imagePath`, valida existencia y extensión; si se omite, selecciona la primera imagen válida ordenada del directorio configurado.)
+- `public function capture(?string $imagePath = null): CapturedImage;` (Si se proporciona `$imagePath`, valida existencia y extensión; si es un nombre suelto se resuelve contra `inputDirectory`; si se omite, selecciona la primera imagen válida ordenada del directorio configurado.)
 - `public function getDeviceName(): string;`
 
-**`FilesystemImageSource`** (implementación `final class` de `ImageSourceInterface`):
+**`BatchImageSourceInterface`** (puerto opcional, extiende `ImageSourceInterface`):
+- `public function listImages(): array;` (Devuelve `list<string>` con rutas absolutas ordenadas alfabéticamente y filtradas por las extensiones permitidas.)
+- Solo lo implementan las fuentes capaces de enumerar imágenes (en esta PoC, `FilesystemImageSource`); `CameraImageSource` no lo implementa.
+- Contrato: directorio inexistente o no legible ⇒ `CaptureException`; directorio sin imágenes válidas ⇒ `[]`.
+
+**`FilesystemImageSource`** (implementación `final class` de `ImageSourceInterface` y `BatchImageSourceInterface`):
 - Constructor: `string $deviceName`, `string $inputDirectory`, `array $allowedExtensions = ['jpg', 'jpeg', 'png']`
 - `capture(null)`: escanea el directorio, filtra por extensiones, ordena alfabéticamente, devuelve la primera.
-- `capture($imagePath)`: valida existencia del archivo y extensión permitida.
+- `capture($imagePath)`: valida existencia del archivo y extensión permitida; si recibe un nombre suelto (`sample_001.jpg`), lo resuelve contra `inputDirectory`.
+- `listImages()`: escanea el directorio, filtra por extensiones y devuelve todas las rutas ordenadas alfabéticamente.
 
 **`CameraImageSource`** (stub `final class` de `ImageSourceInterface`):
 - Constructor: `string $deviceName`, `array $config`
@@ -90,4 +96,6 @@ Proveer un mecanismo desacoplado para obtener la imagen de entrada del sistema (
 8. **Factory desde config array:** Según el `driver` y `active_device`, instancia `FilesystemImageSource` o `CameraImageSource`.
 9. **Factory desde archivo:** `fromConfigFile('config/devices.json')` devuelve `FilesystemImageSource` con `deviceName === 'filesystem'`.
 10. **Factory con config inválida:** `active_device` ausente o dispositivo no encontrado lanzan `ConfigurationException`.
-11. **Suite de regresión sobre muestras reales (`tests/fixtures/samples/`):** Capturar las 3 imágenes de muestra (`sample_001.jpg`, `sample_002.jpg`, `sample_003.jpg`) individualmente mediante `capture($path)` y verificar que cada `CapturedImage` tiene ruta absoluta válida, MIME `image/jpeg` y `deviceName` correcto.
+11. **Suite de regresión sobre muestras reales (`tests/fixtures/samples/`):** Capturar las 6 imágenes de muestra (`sample_001.jpg` … `sample_006.jpg`) individualmente mediante `capture($path)` y verificar que cada `CapturedImage` tiene ruta absoluta válida, MIME `image/jpeg` y `deviceName` correcto. *Nota: las muestras `sample_001`–`sample_003` son las originales; el cliente añadió `sample_004`–`sample_006` durante la Fase 3, por lo que la suite pasa de 3 a 6 imágenes.*
+12. **Listado en lote (`BatchImageSourceInterface`):** `FilesystemImageSource::listImages()` devuelve todas las imágenes válidas del directorio en orden alfabético, excluye extensiones no permitidas, devuelve `[]` si no hay imágenes válidas y lanza `CaptureException` si el directorio no existe.
+13. **Nombre suelto:** `capture('sample_001.jpg')` resuelve el archivo contra `inputDirectory` y devuelve una ruta absoluta válida. `inputDirectory` tiene prioridad sobre un archivo homónimo en el directorio de trabajo.
