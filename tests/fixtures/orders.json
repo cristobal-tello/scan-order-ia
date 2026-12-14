@@ -1,0 +1,74 @@
+{
+    "orders": {
+        "265495312": {
+            "order_number": "265495312",
+            "customer_reference": "SAMPLE-001",
+            "lines": [
+                {
+                    "sku": "0730822254878",
+                    "quantity": 1,
+                    "expected_batch": null
+                }
+            ]
+        },
+        "260456203": {
+            "order_number": "260456203",
+            "customer_reference": "SAMPLE-002",
+            "lines": [
+                {
+                    "sku": "00088299019888",
+                    "quantity": 1,
+                    "expected_batch": null
+                },
+                {
+                    "sku": "00088299019250",
+                    "quantity": 1,
+                    "expected_batch": null
+                }
+            ]
+        },
+        "266578566": {
+            "order_number": "266578566",
+            "customer_reference": "SAMPLE-003",
+            "lines": [
+                {
+                    "sku": "08457688187294",
+                    "quantity": 1,
+                    "expected_batch": null
+                },
+                {
+                    "sku": "08457688181924",
+                    "quantity": 1,
+                    "expected_batch": null
+                }
+            ]
+        },
+        "269695803": {
+            "order_number": "269695803",
+            "customer_reference": "SAMPLE-005",
+            "lines": [
+                {
+                    "sku": "888290921713",
+                    "quantity": 1,
+                    "expected_batch": null
+                }
+            ]
+        },
+        "260232850": {
+            "order_number": "260232850",
+            "customer_reference": "SAMPLE-006",
+            "lines": [
+                {
+                    "sku": "ACUVUE-OASYS-MULTIFOCAL-5.00-MID",
+                    "quantity": 1,
+                    "expected_batch": null
+                },
+                {
+                    "sku": "ACUVUE-OASYS-MULTIFOCAL-3.00-HIGH",
+                    "quantity": 1,
+                    "expected_batch": null
+                }
+            ]
+        }
+    }
+}

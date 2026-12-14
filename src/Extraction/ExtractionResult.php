@@ -14,6 +14,7 @@ final class ExtractionResult
         public readonly RawDecodedCode $rawOrderCode,
         public readonly array $products,
         public readonly \DateTimeImmutable $extractedAt,
+        public readonly bool $aiInvoked = false,
     ) {
     }
 }

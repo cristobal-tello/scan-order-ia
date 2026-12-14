@@ -1,4 +1,4 @@
-.PHONY: build install test stan cs cs-fix check setup-env
+.PHONY: build install test stan cs cs-fix check setup-env console
 
 export UID := $(shell id -u)
 export GID := $(shell id -g)
@@ -27,3 +27,6 @@ cs-fix: setup-env
 	$(DOCKER_RUN) vendor/bin/php-cs-fixer fix
 
 check: cs stan test
+
+console: setup-env
+	@$(DOCKER_RUN) php bin/console $(ARGS)

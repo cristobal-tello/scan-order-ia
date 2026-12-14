@@ -68,6 +68,41 @@ final class FilesystemImageSourceTest extends TestCase
         self::assertSame('image/jpeg', $captured->mimeType);
     }
 
+    public function testCaptureResolvesBareFilenameInsideInputDirectory(): void
+    {
+        $specificFile = $this->tempDir . '/sample_001.jpg';
+        touch($specificFile);
+
+        $source = new FilesystemImageSource('filesystem', $this->tempDir);
+        $captured = $source->capture('sample_001.jpg');
+
+        self::assertSame(realpath($specificFile), $captured->path);
+        self::assertSame('image/jpeg', $captured->mimeType);
+    }
+
+    public function testBareFilenamePrefersInputDirectoryOverWorkingDirectory(): void
+    {
+        $inputDir = $this->tempDir . '/input';
+        $workingDir = $this->tempDir . '/cwd';
+        mkdir($inputDir, 0777, true);
+        mkdir($workingDir, 0777, true);
+        touch($inputDir . '/sample_001.jpg');
+        touch($workingDir . '/sample_001.jpg');
+
+        $previousCwd = getcwd();
+        self::assertNotFalse($previousCwd);
+        chdir($workingDir);
+
+        try {
+            $source = new FilesystemImageSource('filesystem', $inputDir);
+            $captured = $source->capture('sample_001.jpg');
+
+            self::assertSame(realpath($inputDir . '/sample_001.jpg'), $captured->path);
+        } finally {
+            chdir($previousCwd);
+        }
+    }
+
     public function testCaptureSpecificImageThrowsExceptionOnNonExistent(): void
     {
         $source = new FilesystemImageSource('filesystem', $this->tempDir);

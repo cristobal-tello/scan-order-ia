@@ -1,0 +1,6 @@
+{
+    "enabled": true,
+    "channel": "jsonl",
+    "file_path": "var/log/scan_audit.jsonl",
+    "include_raw_codes": true
+}

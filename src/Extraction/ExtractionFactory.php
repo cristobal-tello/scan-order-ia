@@ -54,6 +54,10 @@ final class ExtractionFactory
         HttpClientInterface $httpClient,
         string $apiKey,
     ): SemanticParserInterface {
+        if (!$config->aiEnabled) {
+            return new NullSemanticParser();
+        }
+
         if ($config->aiProvider !== 'gemini') {
             throw new InvalidConfigException(sprintf(
                 'Unsupported AI provider: "%s". Only "gemini" is supported.',

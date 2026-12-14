@@ -6,7 +6,7 @@ namespace ScanOrderIa\Capture;
 
 use ScanOrderIa\Capture\Exception\CaptureException;
 
-final class FilesystemImageSource implements ImageSourceInterface
+final class FilesystemImageSource implements BatchImageSourceInterface
 {
     /**
      * @param string[] $allowedExtensions
@@ -23,15 +23,63 @@ final class FilesystemImageSource implements ImageSourceInterface
         return $this->deviceName;
     }
 
+    /**
+     * @return list<string>
+     */
+    public function listImages(): array
+    {
+        $resolvedDir = $this->inputDirectory;
+        if (!is_dir($resolvedDir)) {
+            $resolvedDir = rtrim(getcwd() ?: '.', '/') . '/' . ltrim($this->inputDirectory, '/');
+        }
+
+        if (!is_dir($resolvedDir)) {
+            throw new CaptureException(sprintf('Input directory does not exist or is not a directory: %s', $this->inputDirectory));
+        }
+
+        $files = [];
+        $iterator = new \DirectoryIterator($resolvedDir);
+        foreach ($iterator as $fileInfo) {
+            if ($fileInfo->isFile()) {
+                $ext = strtolower($fileInfo->getExtension());
+                if (in_array($ext, $this->allowedExtensions, true)) {
+                    $realPath = $fileInfo->getRealPath();
+                    if ($realPath !== false) {
+                        $files[] = $realPath;
+                    }
+                }
+            }
+        }
+
+        sort($files);
+        return $files;
+    }
+
     public function capture(?string $imagePath = null): CapturedImage
     {
         if ($imagePath !== null) {
-            $resolvedPath = $imagePath;
-            if (!file_exists($resolvedPath)) {
-                $resolvedPath = rtrim(getcwd() ?: '.', '/') . '/' . ltrim($imagePath, '/');
+            $isBareFilename = basename($imagePath) === $imagePath && !str_contains($imagePath, '\\');
+
+            $candidates = $isBareFilename
+                ? [
+                    rtrim($this->inputDirectory, '/') . '/' . $imagePath,
+                    $imagePath,
+                    rtrim(getcwd() ?: '.', '/') . '/' . $imagePath,
+                ]
+                : [
+                    $imagePath,
+                    rtrim(getcwd() ?: '.', '/') . '/' . ltrim($imagePath, '/'),
+                ];
+
+            $resolvedPath = null;
+            foreach ($candidates as $candidate) {
+                if (is_file($candidate)) {
+                    $resolvedPath = $candidate;
+                    break;
+                }
             }
 
-            if (!file_exists($resolvedPath) || !is_file($resolvedPath)) {
+            if ($resolvedPath === null) {
                 throw new CaptureException(sprintf('Specified image file does not exist or is not a file: %s', $imagePath));
             }
 
@@ -58,33 +106,10 @@ final class FilesystemImageSource implements ImageSourceInterface
             );
         }
 
-        $resolvedDir = $this->inputDirectory;
-        if (!is_dir($resolvedDir)) {
-            $resolvedDir = rtrim(getcwd() ?: '.', '/') . '/' . ltrim($this->inputDirectory, '/');
-        }
-
-        if (!is_dir($resolvedDir)) {
-            throw new CaptureException(sprintf('Input directory does not exist or is not a directory: %s', $this->inputDirectory));
-        }
-
-        $files = [];
-        $iterator = new \DirectoryIterator($resolvedDir);
-        foreach ($iterator as $fileInfo) {
-            if ($fileInfo->isFile()) {
-                $ext = strtolower($fileInfo->getExtension());
-                if (in_array($ext, $this->allowedExtensions, true)) {
-                    $realPath = $fileInfo->getRealPath();
-                    if ($realPath !== false) {
-                        $files[] = $realPath;
-                    }
-                }
-            }
-        }
-
-        sort($files);
+        $files = $this->listImages();
 
         if (empty($files)) {
-            throw new CaptureException(sprintf('No valid image files found in directory: %s', $resolvedDir));
+            throw new CaptureException(sprintf('No valid image files found in directory: %s', $this->inputDirectory));
         }
 
         $selectedPath = $files[0];

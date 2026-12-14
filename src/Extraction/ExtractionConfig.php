@@ -23,6 +23,7 @@ final class ExtractionConfig
 
     public readonly string $aiProvider;
     public readonly string $aiModel;
+    public readonly bool $aiEnabled;
     public readonly bool $aiFallbackOnly;
     public readonly float $aiTemperature;
     public readonly int $aiTimeoutSeconds;
@@ -47,6 +48,7 @@ final class ExtractionConfig
 
         $this->aiProvider = $this->nonEmptyString($data, 'ai.provider');
         $this->aiModel = $this->nonEmptyString($data, 'ai.model');
+        $this->aiEnabled = $this->optionalBool($data, 'ai.enabled', true);
         $this->aiFallbackOnly = $this->strictBool($data, 'ai.fallback_only');
         $this->aiTemperature = $this->floatInRange($data, 'ai.temperature', 0.0, 2.0);
         $this->aiTimeoutSeconds = $this->positiveInt($data, 'ai.timeout_seconds');
@@ -172,5 +174,27 @@ final class ExtractionConfig
         }
 
         return $value;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function optionalBool(array $data, string $dotPath, bool $default): bool
+    {
+        $keys = explode('.', $dotPath);
+        $current = $data;
+
+        foreach ($keys as $key) {
+            if (!is_array($current) || !array_key_exists($key, $current)) {
+                return $default;
+            }
+            $current = $current[$key];
+        }
+
+        if (!is_bool($current)) {
+            throw new InvalidConfigException(sprintf('Config key "%s" must be a boolean, got %s.', $dotPath, get_debug_type($current)));
+        }
+
+        return $current;
     }
 }

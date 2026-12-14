@@ -15,7 +15,7 @@ final class ExtractionConfigTest extends TestCase
      *     order_region: array{x: float, y: float, width: float, height: float},
      *     order_barcode: array{symbology: string, year_prefix_digits: int, transition_days_into_new_year: int},
      *     decoder: array{binary: string, timeout_seconds: int, bands: int},
-     *     ai: array{provider: string, model: string, fallback_only: bool, temperature: float, timeout_seconds: int}
+     *     ai: array{provider: string, model: string, enabled: bool, fallback_only: bool, temperature: float, timeout_seconds: int}
      * }
      */
     private static function validData(): array
@@ -40,6 +40,7 @@ final class ExtractionConfigTest extends TestCase
             'ai' => [
                 'provider' => 'gemini',
                 'model' => 'gemini-2.5-flash',
+                'enabled' => true,
                 'fallback_only' => false,
                 'temperature' => 0.0,
                 'timeout_seconds' => 30,
@@ -66,9 +67,41 @@ final class ExtractionConfigTest extends TestCase
 
         self::assertSame('gemini', $config->aiProvider);
         self::assertSame('gemini-2.5-flash', $config->aiModel);
+        self::assertTrue($config->aiEnabled);
         self::assertFalse($config->aiFallbackOnly);
         self::assertSame(0.0, $config->aiTemperature);
         self::assertSame(30, $config->aiTimeoutSeconds);
+    }
+
+    public function testAiIsEnabledByDefaultWhenKeyIsMissing(): void
+    {
+        $data = self::validData();
+        unset($data['ai']['enabled']);
+
+        $config = ExtractionConfig::fromArray($data);
+
+        self::assertTrue($config->aiEnabled);
+    }
+
+    public function testAiCanBeDisabledExplicitly(): void
+    {
+        $data = self::validData();
+        $data['ai']['enabled'] = false;
+
+        $config = ExtractionConfig::fromArray($data);
+
+        self::assertFalse($config->aiEnabled);
+    }
+
+    public function testAiEnabledMustBeBoolean(): void
+    {
+        $data = self::validData();
+        $data['ai']['enabled'] = 'false';
+
+        $this->expectException(InvalidConfigException::class);
+        $this->expectExceptionMessage('ai.enabled');
+
+        ExtractionConfig::fromArray($data);
     }
 
     public function testFromFileWithRealConfig(): void

@@ -46,6 +46,34 @@ final class ImageSourceFactoryTest extends TestCase
         self::assertSame('usb_camera', $source->getDeviceName());
     }
 
+    public function testRelativeInputDirectoryIsResolvedAgainstBaseDirectory(): void
+    {
+        $baseDir = sys_get_temp_dir() . '/scan_factory_' . uniqid('', true);
+        mkdir($baseDir . '/samples', 0777, true);
+        touch($baseDir . '/samples/sample_001.jpg');
+
+        try {
+            $config = [
+                'active_device' => 'filesystem',
+                'devices' => [
+                    'filesystem' => [
+                        'driver' => 'filesystem',
+                        'input_directory' => 'samples',
+                    ],
+                ],
+            ];
+
+            $source = ImageSourceFactory::fromConfigArray($config, $baseDir);
+            $captured = $source->capture('sample_001.jpg');
+
+            self::assertSame(realpath($baseDir . '/samples/sample_001.jpg'), $captured->path);
+        } finally {
+            unlink($baseDir . '/samples/sample_001.jpg');
+            rmdir($baseDir . '/samples');
+            rmdir($baseDir);
+        }
+    }
+
     public function testFromConfigFileLoadsAndCreatesSource(): void
     {
         $source = ImageSourceFactory::fromConfigFile('config/devices.json');

@@ -1,0 +1,25 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../vendor/autoload.php';
+
+if (file_exists(__DIR__ . '/../.env')) {
+    $dotenv = \Dotenv\Dotenv::createUnsafeImmutable(__DIR__ . '/../');
+    $dotenv->safeLoad();
+}
+
+use Symfony\Component\Console\Application;
+use ScanOrderIa\Console\ProcessCaptureCommand;
+
+$application = new Application('Scan Order IA CLI', '1.0.0');
+$application->add(new ProcessCaptureCommand());
+
+try {
+    $exitCode = $application->run();
+    exit($exitCode);
+} catch (\Throwable $e) {
+    fwrite(STDERR, sprintf("Error: %s%s", $e->getMessage(), PHP_EOL));
+    exit(2);
+}

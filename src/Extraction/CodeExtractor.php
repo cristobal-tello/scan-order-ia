@@ -41,6 +41,7 @@ final class CodeExtractor implements CodeExtractorInterface
             ));
 
             // 4. Parse products via semantic parser (or fallback logic)
+            $aiInvoked = !($this->fallbackOnly && $productCodes !== []);
             $products = $this->resolveProducts($productCodes, $image->path);
 
             return new ExtractionResult(
@@ -48,6 +49,7 @@ final class CodeExtractor implements CodeExtractorInterface
                 rawOrderCode: $orderCode,
                 products: $products,
                 extractedAt: new \DateTimeImmutable(),
+                aiInvoked: $aiInvoked,
             );
         } finally {
             foreach ($tempFiles as $file) {
