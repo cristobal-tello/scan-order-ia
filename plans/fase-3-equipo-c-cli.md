@@ -1,7 +1,7 @@
 # Fase 3 — Equipo C: Orquestador y CLI
 
 - **Estado:** Implementado y verificado en modo offline. El E2E híbrido real se valida en la Fase 4 (`plans/fase-4-validacion-hibrida.md`).
-- **Deuda pendiente:** `tests/Unit/Console/ProcessCaptureCommandTest.php` (§4.3) no existe todavía; se recomienda cerrarla antes de iniciar la Fase 4.
+- **Cobertura de tests:** `tests/Unit/Console/ProcessCaptureCommandTest.php` implementado y en verde; el caso `--config-dir` inexistente se cubre además en `tests/Integration/Console/ScanProcessTest.php`.
 - **Spec:** `specs/005-cli-orchestrator.md`
 - **Módulos:** `ScanOrderIa\Application` (caso de uso) y `ScanOrderIa\Console` (CLI)
 - **Rama base de la fase:** `feature/phase-3` (ya creada desde `feature/phase-2-extraction`)
@@ -79,14 +79,14 @@ Con mocks de `ImageSourceInterface`, `CodeExtractorInterface`, `OrderValidatorIn
 
 Usar `CommandTester` + mocks/stubs del caso de uso y del resolvedor de targets. No tocar red ni disco real.
 
-- [ ] **Criterio 2:** un target que produce extracción fallida ⇒ exit code `1`, mensaje legible, sin excepción no capturada.
-- [ ] **Criterio 3:** `--format=json` con un resultado válido ⇒ stdout es un JSON decodificable, sin texto adicional, exit `0`.
-- [ ] `--format=json` con resultado inválido ⇒ JSON válido y exit `1`.
-- [ ] `--format=xml` ⇒ exit `2`.
-- [ ] `--config-dir` inexistente o sin ficheros requeridos ⇒ exit `2`, mensaje en stderr.
-- [ ] Lote de 3 resultados (válido, extracción fallida, válido) ⇒ procesa los 3, exit `1`, resumen “2 válidas, 1 fallida”.
-- [ ] Modo tabla: incluye pedido, estado y resumen; no imprime JSON.
-- [ ] `--help` lista `target`, `--format` y `--config-dir`.
+- [x] **Criterio 2:** un target que produce extracción fallida ⇒ exit code `1`, mensaje legible, sin excepción no capturada.
+- [x] **Criterio 3:** `--format=json` con un resultado válido ⇒ stdout es un JSON decodificable, sin texto adicional, exit `0`.
+- [x] `--format=json` con resultado inválido ⇒ JSON válido y exit `1`.
+- [x] `--format=xml` ⇒ exit `2`.
+- [x] `--config-dir` inexistente o sin ficheros requeridos ⇒ exit `2`, mensaje en stderr. (Cubierto también en `ScanProcessTest`.)
+- [x] Lote de 3 resultados (válido, extracción fallida, válido) ⇒ procesa los 3, exit `1`, resumen “2 válidas, 1 fallida”.
+- [x] Modo tabla: incluye pedido, estado y resumen; no imprime JSON.
+- [x] `--help` lista `target`, `--format` y `--config-dir`.
 
 ### 4.4. `tests/Integration/Console/ScanProcessTest.php`
 

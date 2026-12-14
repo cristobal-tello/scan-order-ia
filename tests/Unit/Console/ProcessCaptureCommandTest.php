@@ -63,6 +63,29 @@ final class ProcessCaptureCommandTest extends TestCase
         self::assertStringContainsString('Invalid format', $tester->getErrorOutput());
     }
 
+    public function testMissingConfigDirReturnsExitCodeTwo(): void
+    {
+        $command = new ProcessCaptureCommand();
+        $tester = new CommandTester($command);
+
+        $exitCode = $tester->execute(
+            [
+                'target' => 'sample.jpg',
+                '--format' => 'json',
+                '--config-dir' => sys_get_temp_dir() . '/missing_cmd_config_' . uniqid('', true),
+            ],
+            ['capture_stderr_separately' => true]
+        );
+
+        self::assertSame(2, $exitCode);
+        self::assertNotSame('', $tester->getErrorOutput());
+
+        $decoded = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+        self::assertFalse($decoded['is_success']);
+        self::assertSame('configuration_error', $decoded['status']);
+    }
+
     public function testJsonValidResultIsDecodableAndExitsZero(): void
     {
         $command = $this->buildCommand();
