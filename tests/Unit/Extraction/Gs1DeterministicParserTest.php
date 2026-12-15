@@ -157,6 +157,79 @@ final class Gs1DeterministicParserTest extends TestCase
         self::assertCount(2, $products[0]->rawCodes);
     }
 
+    public function testSameGtinWithDifferentBatchesStaysSeparate(): void
+    {
+        $codes = [
+            new RawDecodedCode('QR-Code', '(01)00888290919888(10)V00KRSG043(17)310701', 50),
+            new RawDecodedCode('QR-Code', '(01)00888290919888(10)V00JLHX0JF(17)310701', 150),
+        ];
+
+        $products = $this->parser->parseProducts($codes, '/dummy/image.jpg');
+
+        self::assertCount(2, $products);
+        self::assertSame('00888290919888', $products[0]->sku);
+        self::assertSame('V00KRSG043', $products[0]->batchOrSerial);
+        self::assertSame('00888290919888', $products[1]->sku);
+        self::assertSame('V00JLHX0JF', $products[1]->batchOrSerial);
+        self::assertCount(1, $products[0]->rawCodes);
+        self::assertCount(1, $products[1]->rawCodes);
+    }
+
+    public function testSameGtinAndBatchMergesDuplicateCodes(): void
+    {
+        $codes = [
+            new RawDecodedCode('QR-Code', '(01)00888290919888(10)V00KRSG043(17)310701', 50),
+            new RawDecodedCode('QR-Code', '(01)00888290919888(10)V00KRSG043(17)310701', 150),
+        ];
+
+        $products = $this->parser->parseProducts($codes, '/dummy/image.jpg');
+
+        self::assertCount(1, $products);
+        self::assertCount(2, $products[0]->rawCodes);
+    }
+
+    public function testGtinOnlyCodeMergesIntoFullEntry(): void
+    {
+        $codes = [
+            new RawDecodedCode('GS1 DataBar', '(01)00888290919888', 50),
+            new RawDecodedCode('QR-Code', '(01)00888290919888(10)V00KRSG043(17)310701', 150),
+        ];
+
+        $products = $this->parser->parseProducts($codes, '/dummy/image.jpg');
+
+        self::assertCount(1, $products);
+        self::assertSame('V00KRSG043', $products[0]->batchOrSerial);
+        self::assertCount(2, $products[0]->rawCodes);
+    }
+
+    public function testFullEntryAfterGtinOnlyCodeStillMerges(): void
+    {
+        $codes = [
+            new RawDecodedCode('QR-Code', '(01)00888290919888(10)V00KRSG043(17)310701', 50),
+            new RawDecodedCode('GS1 DataBar', '(01)00888290919888', 150),
+        ];
+
+        $products = $this->parser->parseProducts($codes, '/dummy/image.jpg');
+
+        self::assertCount(1, $products);
+        self::assertSame('V00KRSG043', $products[0]->batchOrSerial);
+        self::assertCount(2, $products[0]->rawCodes);
+    }
+
+    public function testSameGtinWithDifferentSerialNumbersStaysSeparate(): void
+    {
+        $codes = [
+            new RawDecodedCode('QR-Code', '(01)00888290919888(21)SN-1', 50),
+            new RawDecodedCode('QR-Code', '(01)00888290919888(21)SN-2', 150),
+        ];
+
+        $products = $this->parser->parseProducts($codes, '/dummy/image.jpg');
+
+        self::assertCount(2, $products);
+        self::assertSame('SN-1', $products[0]->batchOrSerial);
+        self::assertSame('SN-2', $products[1]->batchOrSerial);
+    }
+
     public function testTwoDistinctGs1Products(): void
     {
         $codes = [

@@ -203,6 +203,33 @@ final class Gs1ElementStringParserTest extends TestCase
         self::assertNull($result->expirationDate);
     }
 
+    public function testGtinWithInvalidCheckDigitIsDiscarded(): void
+    {
+        // Last digit changed from 8 to 9: mod-10 check fails.
+        $result = Gs1ElementStringParser::parse('(01)00888290919889(10)LOT-1');
+
+        self::assertNotNull($result);
+        self::assertNull($result->gtin);
+        self::assertSame('LOT-1', $result->batch);
+    }
+
+    public function testEan13IsPaddedAndCheckDigitValidated(): void
+    {
+        $result = Gs1ElementStringParser::parse('(01)0730822254878(10)C4101956');
+
+        self::assertNotNull($result);
+        self::assertSame('00730822254878', $result->gtin);
+        self::assertSame('C4101956', $result->batch);
+    }
+
+    public function testUpcAIsPaddedToGtin14(): void
+    {
+        $result = Gs1ElementStringParser::parse('(01)888290921713');
+
+        self::assertNotNull($result);
+        self::assertSame('00888290921713', $result->gtin);
+    }
+
     public function testRawFormatAi01Ai11Ai17Ai10(): void
     {
         // 01(14) + 11(6) + 17(6) + 10(variable)

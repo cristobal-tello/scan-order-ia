@@ -102,6 +102,7 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 **`SkuNormalizer`** (utilidad `final class`):
 - `public static function normalize(string $value): string`
 - Aplica `strtoupper(trim())`. Si el resultado es numérico y su longitud es `8`, `12`, `13` o `14`, lo rellena con ceros a la izquierda hasta `14` (GTIN-14). En cualquier otro caso, devuelve el valor normalizado sin cambios.
+- No valida el dígito de control: esa comprobación se hace antes, en el parser GS1 de `(01)` (spec 002c), para no alterar SKUs internos numéricos que no sean GTIN.
 
 ## 4. Manejo de Errores y Casos Borde
 - **Excepciones de dominio** bajo `ScanOrderIa\Validation\Exception`:

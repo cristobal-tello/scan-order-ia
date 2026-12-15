@@ -10,6 +10,7 @@ final class Gs1DeterministicParser implements SemanticParserInterface
     {
         return false;
     }
+
     /**
      * @param list<RawDecodedCode> $rawCodes
      * @return list<ExtractedProduct>
@@ -20,50 +21,51 @@ final class Gs1DeterministicParser implements SemanticParserInterface
             return [];
         }
 
-        /** @var array<string, array{gs1: ?Gs1ParsedData, raw: list<RawDecodedCode>, originalData: string}> $byGtin */
-        $byGtin = [];
-        /** @var list<array{gs1: ?Gs1ParsedData, raw: list<RawDecodedCode>, originalData: string}> $noGtin */
-        $noGtin = [];
+        /** @var list<array{gs1: Gs1ParsedData, raw: list<RawDecodedCode>, originalData: string}> $gs1Entries */
+        $gs1Entries = [];
+        /** @var list<array{gs1: ?Gs1ParsedData, raw: list<RawDecodedCode>, originalData: string}> $unmatched */
+        $unmatched = [];
 
         foreach ($rawCodes as $code) {
             $gs1 = Gs1ElementStringParser::parse($code->data);
 
             if ($gs1 !== null && $gs1->gtin !== null) {
-                $normalizedGtin = $gs1->gtin;
-                if (isset($byGtin[$normalizedGtin])) {
-                    $existing = $byGtin[$normalizedGtin];
-                    $existing['raw'][] = $code;
-                    $existing['gs1'] = self::mergeGs1($existing['gs1'], $gs1);
-                    $byGtin[$normalizedGtin] = $existing;
+                $index = self::findMergeIndex($gs1Entries, $gs1);
+                if ($index !== null) {
+                    $gs1Entries[$index]['raw'][] = $code;
+                    $gs1Entries[$index]['gs1'] = self::mergeGs1($gs1Entries[$index]['gs1'], $gs1);
                 } else {
-                    $byGtin[$normalizedGtin] = [
+                    $gs1Entries[] = [
                         'gs1' => $gs1,
                         'raw' => [$code],
                         'originalData' => $code->data,
                     ];
                 }
-            } else {
-                // Check if a plain EAN can be matched to an existing GS1 GTIN
-                $matchedGtin = self::findMatchingGtin($code->data, $byGtin);
-                if ($matchedGtin !== null) {
-                    $byGtin[$matchedGtin]['raw'][] = $code;
-                } else {
-                    $noGtin[] = [
-                        'gs1' => $gs1,
-                        'raw' => [$code],
-                        'originalData' => $code->data,
-                    ];
-                }
+
+                continue;
             }
+
+            $index = self::findGtinEntryIndex($gs1Entries, $code->data);
+            if ($index !== null) {
+                $gs1Entries[$index]['raw'][] = $code;
+
+                continue;
+            }
+
+            $unmatched[] = [
+                'gs1' => $gs1,
+                'raw' => [$code],
+                'originalData' => $code->data,
+            ];
         }
 
-        // Second pass: check if any no-GTIN plain codes match a GTIN added later
+        // Second pass: plain codes that appeared before their GTIN entry.
         $remaining = [];
-        foreach ($noGtin as $entry) {
-            $matchedGtin = self::findMatchingGtin($entry['originalData'], $byGtin);
-            if ($matchedGtin !== null) {
+        foreach ($unmatched as $entry) {
+            $index = self::findGtinEntryIndex($gs1Entries, $entry['originalData']);
+            if ($index !== null) {
                 foreach ($entry['raw'] as $rawCode) {
-                    $byGtin[$matchedGtin]['raw'][] = $rawCode;
+                    $gs1Entries[$index]['raw'][] = $rawCode;
                 }
             } else {
                 $remaining[] = $entry;
@@ -73,13 +75,12 @@ final class Gs1DeterministicParser implements SemanticParserInterface
         /** @var list<ExtractedProduct> $products */
         $products = [];
 
-        foreach ($byGtin as $gtin => $entry) {
-            $gs1 = $entry['gs1'];
+        foreach ($gs1Entries as $entry) {
             $products[] = new ExtractedProduct(
-                sku: $gtin,
-                batchOrSerial: $gs1 !== null ? $gs1->batch : null,
-                manufacturingDate: $gs1 !== null ? $gs1->manufacturingDate : null,
-                expirationDate: $gs1 !== null ? $gs1->expirationDate : null,
+                sku: $entry['gs1']->gtin ?? $entry['originalData'],
+                batchOrSerial: $entry['gs1']->batch ?? $entry['gs1']->serialNumber,
+                manufacturingDate: $entry['gs1']->manufacturingDate,
+                expirationDate: $entry['gs1']->expirationDate,
                 rawCodes: $entry['raw'],
             );
         }
@@ -88,14 +89,81 @@ final class Gs1DeterministicParser implements SemanticParserInterface
             $gs1 = $entry['gs1'];
             $products[] = new ExtractedProduct(
                 sku: $entry['originalData'],
-                batchOrSerial: $gs1 !== null ? $gs1->batch : null,
-                manufacturingDate: $gs1 !== null ? $gs1->manufacturingDate : null,
-                expirationDate: $gs1 !== null ? $gs1->expirationDate : null,
+                batchOrSerial: $gs1?->batch ?? $gs1?->serialNumber,
+                manufacturingDate: $gs1?->manufacturingDate,
+                expirationDate: $gs1?->expirationDate,
                 rawCodes: $entry['raw'],
             );
         }
 
         return $products;
+    }
+
+    /**
+     * @param list<array{gs1: Gs1ParsedData, raw: list<RawDecodedCode>, originalData: string}> $entries
+     */
+    private static function findMergeIndex(array $entries, Gs1ParsedData $candidate): ?int
+    {
+        $fallback = null;
+
+        foreach ($entries as $index => $entry) {
+            if ($entry['gs1']->gtin !== $candidate->gtin) {
+                continue;
+            }
+
+            if (self::sameValue($entry['gs1']->batch, $candidate->batch)
+                && self::sameValue($entry['gs1']->serialNumber, $candidate->serialNumber)) {
+                return $index;
+            }
+
+            if ($fallback === null
+                && self::valuesCompatible($entry['gs1']->batch, $candidate->batch)
+                && self::valuesCompatible($entry['gs1']->serialNumber, $candidate->serialNumber)) {
+                $fallback = $index;
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * @param list<array{gs1: Gs1ParsedData, raw: list<RawDecodedCode>, originalData: string}> $entries
+     */
+    private static function findGtinEntryIndex(array $entries, string $codeData): ?int
+    {
+        if ($entries === []) {
+            return null;
+        }
+
+        $trimmed = trim($codeData);
+        if ($trimmed === '' || !Gs1ElementStringParser::isValidGtin($trimmed)) {
+            return null;
+        }
+
+        $padded = str_pad($trimmed, 14, '0', STR_PAD_LEFT);
+
+        foreach ($entries as $index => $entry) {
+            if ($entry['gs1']->gtin === $padded) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    private static function sameValue(?string $left, ?string $right): bool
+    {
+        return self::normalizeKey($left) === self::normalizeKey($right);
+    }
+
+    private static function valuesCompatible(?string $left, ?string $right): bool
+    {
+        return $left === null || $right === null || self::sameValue($left, $right);
+    }
+
+    private static function normalizeKey(?string $value): string
+    {
+        return $value === null ? '' : strtoupper(trim($value));
     }
 
     private static function mergeGs1(?Gs1ParsedData $existing, Gs1ParsedData $new): Gs1ParsedData
@@ -111,27 +179,5 @@ final class Gs1DeterministicParser implements SemanticParserInterface
             expirationDate: $existing->expirationDate ?? $new->expirationDate,
             serialNumber: $existing->serialNumber ?? $new->serialNumber,
         );
-    }
-
-    /**
-     * Check if a plain code value (e.g. EAN-13 "0730822254878") matches any GTIN-14 key
-     * in the lookup table. Matching is done by padding the code to 14 digits.
-     *
-     * @param array<string, mixed> $gtinLookup
-     */
-    private static function findMatchingGtin(string $codeData, array $gtinLookup): ?string
-    {
-        if ($gtinLookup === []) {
-            return null;
-        }
-
-        $trimmed = trim($codeData);
-        if ($trimmed === '' || !ctype_digit($trimmed)) {
-            return null;
-        }
-
-        $padded = str_pad($trimmed, 14, '0', STR_PAD_LEFT);
-
-        return isset($gtinLookup[$padded]) ? $padded : null;
     }
 }

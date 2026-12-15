@@ -47,6 +47,29 @@ final class Gs1ElementStringParser
         return self::parseRaw($data);
     }
 
+    /**
+     * Validate a GTIN-8/12/13/14 with the GS1 modulo-10 check digit.
+     */
+    public static function isValidGtin(string $value): bool
+    {
+        $value = trim($value);
+
+        if (!ctype_digit($value) || !in_array(strlen($value), [8, 12, 13, 14], true)) {
+            return false;
+        }
+
+        $padded = str_pad($value, 14, '0', STR_PAD_LEFT);
+        $digits = array_map(static fn (string $digit): int => (int) $digit, str_split($padded));
+        $check = (int) array_pop($digits);
+
+        $sum = 0;
+        foreach (array_reverse($digits) as $index => $digit) {
+            $sum += $digit * ($index % 2 === 0 ? 3 : 1);
+        }
+
+        return (10 - $sum % 10) % 10 === $check;
+    }
+
     private static function stripSymbologyPrefix(string $data): string
     {
         // GS1 symbology identifiers: ]d2 (GS1-128), ]Q3 (GS1 QR), ]C1 (GS1-128 alt),
@@ -199,7 +222,7 @@ final class Gs1ElementStringParser
     {
         $value = trim($value);
 
-        if (!ctype_digit($value) || strlen($value) < 8 || strlen($value) > 14) {
+        if (!self::isValidGtin($value)) {
             return null;
         }
 

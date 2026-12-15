@@ -60,7 +60,8 @@ EAN-13 (`0088290919888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
   - `JsonOrderRepository` (claves de pedido y de línea),
   - `OrderValidator` (comparación y agrupación),
   - `CaptureAuditLogFactory` (agrupación de SKU en auditoría).
-- No se valida el dígito de control en esta fase; se documenta como posible mejora futura.
+- `SkuNormalizer` no valida el dígito de control (solo normaliza por longitud); el parser GS1 sí
+  lo valida en `(01)`, donde es obligatorio por norma.
 
 ### 2.2. Ejecución híbrida real
 
@@ -215,6 +216,7 @@ EAN-13 (`0088290919888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
 - [x] 6 muestras procesadas con Vertex AI real y evidencia guardada.
 - [x] `orders.json` y ground truth reconciliados con las etiquetas y la salida real.
 - [x] Specs 002, 002a, 002c y 003 en “verificado híbrido”.
+- [x] GTIN validado por dígito de control en el parser GS1 y agrupación por GTIN+lote.
 - [x] `AGENTS.md` actualizado.
 - [ ] `make check` verde.
 - [ ] Commit de cierre en inglés.
@@ -224,8 +226,13 @@ EAN-13 (`0088290919888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
 - **Datos de producción:** la ground truth actual se apoya en las etiquetas visibles y en la
   salida de `gemini-3.8-flash`; cuando el cliente entregue el programa de producción, sus valores
   prevalecen y la tabla se reconcilia de nuevo.
-- **Dígito de control GTIN:** no se valida; un GTIN con dígito de control incorrecto se acepta
-  como SKU. Se propone validarlo en una fase posterior para descartar lecturas corruptas.
+- **Dígito de control GTIN:** el parser GS1 valida el check digit de `(01)` y descarta lecturas
+  corruptas. `SkuNormalizer` sigue normalizando por longitud (no valida check digit) para no
+  alterar SKUs internos numéricos que no sean GTIN.
+- **Agrupación offline por GTIN+lote:** dos cajas del mismo SKU con lotes distintos ya no se
+  fusionan. Si un código solo aporta GTIN (sin lote ni serie), se asocia al primer producto
+  compatible del mismo GTIN; con varios lotes distintos esa asociación es ambigua y se documenta
+  como limitación.
 - **Prompt sensible a la resolución:** `mediaResolution: MEDIA_RESOLUTION_HIGH` fue necesario para
   que el modelo distinguiera `(11)` de `(17)`; con resolución menor confundía fabricación con
   caducidad. Mantener esta opción al cambiar de modelo.
