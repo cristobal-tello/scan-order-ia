@@ -114,7 +114,7 @@ final class ScanProcessTest extends TestCase
             $tester = new CommandTester($command);
 
             $exitCode = $tester->execute([
-                'target' => 'sample_001.jpg',
+                'target' => 'sample_005.jpg',
                 '--format' => 'json',
                 '--config-dir' => $configDir,
             ], ['capture_stderr_separately' => true]);
@@ -124,8 +124,8 @@ final class ScanProcessTest extends TestCase
 
             $decoded = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
             self::assertIsArray($decoded);
-            self::assertSame('sample_001.jpg', $decoded['image_file']);
-            self::assertSame('265495312', $decoded['order_number']);
+            self::assertSame('sample_005.jpg', $decoded['image_file']);
+            self::assertSame('269695803', $decoded['order_number']);
             self::assertTrue($decoded['is_success']);
             self::assertSame('valid', $decoded['status']);
             self::assertSame([], $decoded['discrepancies']);
@@ -149,7 +149,7 @@ final class ScanProcessTest extends TestCase
             $tester = new CommandTester($command);
 
             $exitCode = $tester->execute([
-                'target' => 'sample_001.jpg',
+                'target' => 'sample_005.jpg',
                 '--format' => 'json',
                 '--config-dir' => $configDir,
             ], ['capture_stderr_separately' => true]);
@@ -166,7 +166,7 @@ final class ScanProcessTest extends TestCase
         }
     }
 
-    public function testBatchModeWritesSixAuditLinesAndReturnsFailureWhenAnyTargetFails(): void
+    public function testBatchModeWritesAuditLinesAndReturnsFailureWhenAnyTargetFails(): void
     {
         $configDir = $this->createTempConfigDir();
         $origKey = $this->useTestApiKey();
@@ -184,15 +184,16 @@ final class ScanProcessTest extends TestCase
 
             $decoded = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
             self::assertIsArray($decoded);
-            self::assertCount(6, $decoded);
+            self::assertCount(9, $decoded);
 
             $statuses = array_map(static fn (array $entry): string => (string) $entry['status'], $decoded);
-            self::assertSame(1, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
+            self::assertSame(2, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
+            self::assertSame(2, count(array_filter($statuses, static fn (string $status): bool => $status === 'invalid')));
             self::assertSame(5, count(array_filter($statuses, static fn (string $status): bool => $status === 'extraction_failed')));
 
             $logLines = file($configDir . '/audit.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
             self::assertNotFalse($logLines);
-            self::assertCount(6, $logLines);
+            self::assertCount(9, $logLines);
 
             foreach ($logLines as $line) {
                 $entry = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
@@ -250,14 +251,14 @@ final class ScanProcessTest extends TestCase
             $tester = new CommandTester($command);
 
             $exitCode = $tester->execute([
-                'target' => 'sample_001.jpg',
+                'target' => 'sample_005.jpg',
                 '--config-dir' => $configDir,
             ], ['capture_stderr_separately' => true]);
 
             self::assertSame(0, $exitCode);
             $display = $tester->getDisplay();
-            self::assertStringContainsString('sample_001.jpg', $display);
-            self::assertStringContainsString('265495312', $display);
+            self::assertStringContainsString('sample_005.jpg', $display);
+            self::assertStringContainsString('269695803', $display);
             self::assertStringContainsString('valid', $display);
             self::assertStringContainsString('Summary: 1 valid, 0 failed/invalid.', $display);
         } finally {

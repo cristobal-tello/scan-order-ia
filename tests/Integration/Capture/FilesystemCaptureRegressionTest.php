@@ -18,6 +18,9 @@ final class FilesystemCaptureRegressionTest extends TestCase
         'sample_004.jpg',
         'sample_005.jpg',
         'sample_006.jpg',
+        'sample_007.jpg',
+        'sample_008.jpg',
+        'sample_009.jpg',
     ];
 
     public function testAllSampleFixturesExist(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ScanOrderIa\Telemetry;
 
 use ScanOrderIa\Capture\CapturedImage;
+use ScanOrderIa\Extraction\DmtxBarcodeDecoder;
 use ScanOrderIa\Extraction\ExtractedProduct;
 use ScanOrderIa\Extraction\ExtractionResult;
 use ScanOrderIa\Validation\DiscrepancyType;
@@ -99,7 +100,7 @@ final class CaptureAuditLogFactory
                 region: 'order',
                 symbology: $extraction->rawOrderCode->symbology,
                 rawValue: $extraction->rawOrderCode->data,
-                source: 'zbarimg',
+                source: self::sourceForSymbology($extraction->rawOrderCode->symbology),
             ),
         ];
 
@@ -120,12 +121,17 @@ final class CaptureAuditLogFactory
                     region: 'products',
                     symbology: $code->symbology,
                     rawValue: $code->data,
-                    source: 'zbarimg',
+                    source: self::sourceForSymbology($code->symbology),
                 );
             }
         }
 
         return $entries;
+    }
+
+    private static function sourceForSymbology(string $symbology): string
+    {
+        return $symbology === DmtxBarcodeDecoder::SYMBOLOGY ? 'dmtxread' : 'zbarimg';
     }
 
     /**

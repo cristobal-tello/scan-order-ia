@@ -85,6 +85,29 @@ final class CaptureAuditLogFactoryTest extends TestCase
         self::assertSame('image/jpeg', $log->imageMimeType);
     }
 
+    public function testMapsDataMatrixCodesToDmtxreadSource(): void
+    {
+        $extraction = new ExtractionResult(
+            orderNumber: 'ORD-1',
+            rawOrderCode: new RawDecodedCode('CODE-39', 'ORD-1'),
+            products: [
+                new ExtractedProduct(
+                    'SKU-A',
+                    null,
+                    null,
+                    null,
+                    [new RawDecodedCode('DataMatrix', '0100888290921713')],
+                ),
+            ],
+            extractedAt: new \DateTimeImmutable(),
+        );
+
+        $log = $this->factory->create($this->image, $extraction, null, $this->timings, null);
+
+        self::assertSame('zbarimg', $log->barcodes[0]->source);
+        self::assertSame('dmtxread', $log->barcodes[1]->source);
+    }
+
     public function testProductSuccessRateReflectsMatchedUnits(): void
     {
         $extraction = new ExtractionResult(
