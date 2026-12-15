@@ -122,6 +122,9 @@ final class JsonOrderRepository implements OrderRepositoryInterface
                 $expectedBatch = null;
             }
 
+            $expectedExpirationDate = self::parseOptionalDate($rawLine, 'expected_expiration_date', $orderNumber, $sku);
+            $expectedManufacturingDate = self::parseOptionalDate($rawLine, 'expected_manufacturing_date', $orderNumber, $sku);
+
             $normalizedSku = SkuNormalizer::normalize($sku);
             if (isset($seenSkus[$normalizedSku])) {
                 throw new OrderRepositoryException(sprintf(
@@ -132,10 +135,37 @@ final class JsonOrderRepository implements OrderRepositoryInterface
             }
 
             $seenSkus[$normalizedSku] = true;
-            $lines[] = new ExpectedOrderLine($sku, $quantity, $expectedBatch);
+            $lines[] = new ExpectedOrderLine($sku, $quantity, $expectedBatch, $expectedExpirationDate, $expectedManufacturingDate);
         }
 
         return new ExpectedOrder($orderNumber, $lines);
+    }
+
+    /**
+     * @param array<mixed> $rawLine
+     */
+    private static function parseOptionalDate(array $rawLine, string $field, string $orderNumber, string $sku): ?string
+    {
+        $value = $rawLine[$field] ?? null;
+        if ($value === null) {
+            return null;
+        }
+
+        if (!is_string($value)) {
+            throw new OrderRepositoryException(sprintf(
+                'Order "%s" line "%s" has an invalid "%s".',
+                $orderNumber,
+                $sku,
+                $field
+            ));
+        }
+
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        return $trimmed;
     }
 
     private static function normalizeKey(string $value): string

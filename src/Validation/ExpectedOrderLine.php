@@ -10,6 +10,8 @@ final class ExpectedOrderLine
         public readonly string $sku,
         public readonly int $quantity,
         public readonly ?string $expectedBatch = null,
+        public readonly ?string $expectedExpirationDate = null,
+        public readonly ?string $expectedManufacturingDate = null,
     ) {
     }
 }

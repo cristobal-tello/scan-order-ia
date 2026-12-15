@@ -48,8 +48,8 @@ final class ValidationRegressionTest extends TestCase
     public function testSample002IsValid(): void
     {
         $report = $this->validate('260456203', [
-            new ExtractedProduct(sku: '00888290919888', expirationDate: '2031-07-01'),
-            new ExtractedProduct(sku: '00888290919260', expirationDate: '2031-07-01'),
+            new ExtractedProduct(sku: '00888290919888', batchOrSerial: 'V00KRS6043', expirationDate: '2031-07-01'),
+            new ExtractedProduct(sku: '00888290919260', batchOrSerial: 'V00JLHX0JF80147339', expirationDate: '2031-07-01'),
         ]);
 
         self::assertSame(ValidationStatus::VALID, $report->status);
@@ -59,8 +59,8 @@ final class ValidationRegressionTest extends TestCase
     public function testSample003IsValidWithFutureExpirationDates(): void
     {
         $report = $this->validate('266578566', [
-            new ExtractedProduct(sku: '00785810729128', expirationDate: '2031-08-15'),
-            new ExtractedProduct(sku: '00785810729135', expirationDate: '2031-09-03'),
+            new ExtractedProduct(sku: '00785810729128', batchOrSerial: 'W62032459', expirationDate: '2031-08-15'),
+            new ExtractedProduct(sku: '00785810729135', batchOrSerial: 'W62034993', expirationDate: '2031-09-03'),
         ]);
 
         self::assertSame(ValidationStatus::VALID, $report->status);
@@ -72,7 +72,7 @@ final class ValidationRegressionTest extends TestCase
         $report = $this->validate('269695803', [
             new ExtractedProduct(
                 sku: '00888290921713',
-                batchOrSerial: 'J0041K6100',
+                batchOrSerial: 'J0041K61Q080147339',
                 expirationDate: '2031-09-01',
             ),
         ]);
@@ -81,14 +81,27 @@ final class ValidationRegressionTest extends TestCase
         self::assertSame([], $report->discrepancies);
     }
 
-    public function testSample006IsValid(): void
+    /**
+     * sample_006: two Acuvue Oasys Multifocal boxes.
+     * SKUs confirmed by production: 00888290753383 and 00888290752850.
+     */
+    public function testSample006IsValidWithTwoProducts(): void
     {
         $report = $this->validate('260232850', [
-            new ExtractedProduct(sku: 'ACUVUE-OASYS-MULTIFOCAL-5.00-MID', expirationDate: '2031-07-01'),
-            new ExtractedProduct(sku: 'ACUVUE-OASYS-MULTIFOCAL-3.00-HIGH', expirationDate: '2031-06-01'),
+            new ExtractedProduct(
+                sku: '00888290753383',
+                batchOrSerial: 'B01B8TV2P180147339',
+                expirationDate: '2031-06-01',
+            ),
+            new ExtractedProduct(
+                sku: '00888290752850',
+                batchOrSerial: 'B01B9Z01N380147339',
+                expirationDate: '2031-07-01',
+            ),
         ]);
 
         self::assertSame(ValidationStatus::VALID, $report->status);
+        self::assertTrue($report->isValid);
         self::assertSame([], $report->discrepancies);
     }
 

@@ -23,7 +23,7 @@ final class JsonOrderRepositoryTest extends TestCase
         self::assertCount(1, $order->lines);
         self::assertSame('00730822254878', $order->lines[0]->sku);
         self::assertSame(1, $order->lines[0]->quantity);
-        self::assertNull($order->lines[0]->expectedBatch);
+        self::assertSame('C4101956', $order->lines[0]->expectedBatch);
     }
 
     public function testReturnsNullForUnknownOrder(): void
