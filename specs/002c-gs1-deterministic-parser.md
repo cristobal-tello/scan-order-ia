@@ -8,7 +8,7 @@
 - **Relacionada con:** Spec 002a (`GeminiSemanticParser`), Spec 002b (`ExtractionFactory`)
 
 ## 1. Objetivo
-Aprovechar los códigos que `zbarimg` ya decodifica en modo offline para extraer productos GS1
+Aprovechar los códigos que `zbarimg` (1D/QR) y `dmtxread` (Data Matrix) decodifican en modo offline para extraer productos GS1
 sin ninguna llamada de red. El parser interpreta los element strings GS1 (`(01)`, `(10)`,
 `(11)`, `(17)`, `(21)`) y los convierte en `ExtractedProduct`, de forma que la suite E2E y las
 ejecuciones sin API key sigan obteniendo SKU, lote y fechas reales.
@@ -43,7 +43,7 @@ ejecuciones sin API key sigan obteniendo SKU, lote y fechas reales.
    - Dos element strings con el mismo GTIN pero lote o serie distinto generan dos
      `ExtractedProduct` (dos cajas del mismo SKU, cada una con su lote). Así el validador cuenta
      correctamente las unidades.
-   - Dos códigos con el mismo GTIN, lote y serie (p. ej. el mismo QR leído dos veces) se fusionan
+   - Dos códigos con el mismo GTIN, lote y serie (p. ej. el mismo Data Matrix leído dos veces) se fusionan
      en un producto y se acumulan sus `rawCodes`.
    - Un código con solo GTIN (sin lote ni serie) se asocia al primer producto compatible del
      mismo GTIN para no duplicar la caja; si hay varios lotes distintos, la asociación es ambigua
@@ -109,7 +109,7 @@ final class Gs1DeterministicParser implements SemanticParserInterface
 1. `Gs1ElementStringParserTest` cubre formato entre paréntesis, concatenado, separador GS,
    prefijos de simbología, `trim`, GTIN inválido (longitud y dígito de control), fecha inválida
    y día `00`.
-2. `Gs1DeterministicParserTest` cubre un QR GS1 completo, agrupación por GTIN+lote, duplicados
+2. `Gs1DeterministicParserTest` cubre un Data Matrix GS1 completo, agrupación por GTIN+lote, duplicados
    exactos, código parcial de solo GTIN, series distintas, asociación de EAN plano, códigos sin
    GTIN y lista vacía.
 3. `CodeExtractorTest` verifica que el parser determinista se usa con `fallback_only: true` y que

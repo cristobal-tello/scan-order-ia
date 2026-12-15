@@ -174,7 +174,7 @@ Cubrir, como mínimo, los 5 criterios de aceptación de la spec más estos borde
 
 ## 10. Paso adicional (Fase 3): reconciliación con datos de producción
 
-> **Origen:** el cliente puede aportar, por cada foto, el contenido escaneado por el programa que ya está en producción (QR y otros códigos) y los campos que ese programa interpreta. Esta información es la **fuente preferente** para cerrar los fixtures, por delante de la lectura manual y de la respuesta de Gemini.
+> **Origen:** el cliente puede aportar, por cada foto, el contenido escaneado por el programa que ya está en producción (Data Matrix y otros códigos; el cliente los llama «QR» por error) y los campos que ese programa interpreta. Esta información es la **fuente preferente** para cerrar los fixtures, por delante de la lectura manual y de la respuesta de Gemini.
 
 ### 10.1. Entrada esperada
 
@@ -183,7 +183,7 @@ Un registro por muestra (JSON o CSV), con:
 - `sample`: `sample_001.jpg` … `sample_006.jpg`.
 - `production_result`: `valid` / `invalid` / `error` y mensaje, si existe.
 - `codes`: lista de códigos leídos, cada uno con:
-  - `symbology`: `QR`, `CODE-39`, `EAN-13`, `UPC-A`, `GS1-128`, etc.
+  - `symbology`: `DataMatrix`, `CODE-39`, `EAN-13`, `UPC-A`, `GS1-128`, etc.
   - `raw`: payload literal completo, sin truncar ni resumir.
   - `role`: `order` o `product`.
   - `parsed`: `order_number`, `sku`, `gtin`, `batch`, `manufacturing_date`, `expiration_date`, `description`, `quantity` (o `null` si producción no lo interpreta).
@@ -225,8 +225,8 @@ Reglas:
 
 La tabla de comparación debe responder:
 
-- ¿Qué porcentaje de los datos necesarios ya vienen en el QR/códigos de producción?
+- ¿Qué porcentaje de los datos necesarios ya vienen en el Data Matrix/códigos de producción?
 - ¿Qué añade el pipeline determinista?
 - ¿Qué queda exclusivamente para Gemini?
 
-Si producción ya cubre pedido, SKU, lote y fechas en la mayoría de muestras, la licencia de Gemini puede no ser necesaria o quedar reducida a un respaldo visual. Si el QR solo contiene un identificador, Gemini o una consulta al ERP siguen siendo necesarios.
+Si producción ya cubre pedido, SKU, lote y fechas en la mayoría de muestras, la licencia de Gemini puede no ser necesaria o quedar reducida a un respaldo visual. Si el Data Matrix solo contiene un identificador, Gemini o una consulta al ERP siguen siendo necesarios.

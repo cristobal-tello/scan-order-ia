@@ -6,18 +6,18 @@
 - **Depende de:** `CapturedImage` (Spec 001), `ExtractionResult` (Spec 002), `ValidationReport` (Spec 003)
 
 ## 1. Objetivo
-Registrar por cada fotografía procesada un log estructurado (JSON Lines + salida legible opcional) que cuantifique el porcentaje de éxito en la lectura de códigos de barras/QR, el porcentaje de éxito en la identificación y cuadre de productos, los tiempos de procesamiento por fase y cualquier indicador relevante para evaluar la viabilidad técnica de la Prueba de Concepto (PoC).
+Registrar por cada fotografía procesada un log estructurado (JSON Lines + salida legible opcional) que cuantifique el porcentaje de éxito en la lectura de códigos de barras 1D y 2D (Data Matrix), el porcentaje de éxito en la identificación y cuadre de productos, los tiempos de procesamiento por fase y cualquier indicador relevante para evaluar la viabilidad técnica de la Prueba de Concepto (PoC).
 
 ## 2. Requisitos Funcionales
 1. **Generación de un registro único por captura (`CaptureAuditLog`):**
    - Cada ejecución sobre una imagen debe generar una entrada de log identificada por un `executionId` único (UUID o hash temporal), marca de tiempo ISO-8601, ruta/nombre del archivo de imagen y dispositivo origen.
 2. **Cálculo de porcentajes de éxito (`MetricsCalculator`):**
-   - **Éxito de lectura determinista de códigos (`deterministicReadRate`):** (Unidades leídas por `zbarimg` / Total de unidades consolidadas en la captura) * 100. La unidad de pedido cuenta 1; cada producto consolidado cuenta 1, tenga o no código determinista. Si no hay unidades, `0.0`.
+   - **Éxito de lectura determinista de códigos (`deterministicReadRate`):** (Unidades leídas por el decoder determinista (`zbarimg` + `dmtxread`) / Total de unidades consolidadas en la captura) * 100. La unidad de pedido cuenta 1; cada producto consolidado cuenta 1, tenga o no código determinista. Si no hay unidades, `0.0`.
    - **Éxito híbrido de lectura de códigos (`hybridReadRate`):** (Total de unidades consolidadas / Total de unidades detectadas) * 100. En la PoC se aproxima a `100.0` cuando hay al menos una unidad consolidada y `0.0` cuando no hay ninguna.
    - **Éxito de identificación de productos (`productIdentificationRate`):** (`ValidationReport::$matchedUnits` / `ValidationReport::$expectedUnits`) * 100. Si el pedido no existe (`ORDER_NOT_FOUND`) o no hay unidades esperadas, se registra `0.0`.
    - **Completitud de metadatos por producto (`attributeCompletenessRate`):** media de campos opcionales extraídos (`batchOrSerial`, `manufacturingDate`, `expirationDate`) sobre los productos identificados, expresada en porcentaje. Sin productos, `0.0`.
 3. **Desglose por código y por producto:**
-   - **Por código:** Simbología (`CODE-128`, `QR-Code`, etc.), valor crudo, origen de lectura (`zbarimg` vs `ai_visual`), zona (`order` vs `products`) y estado (`decoded` / `rescued`).
+   - **Por código:** Simbología (`CODE-128`, `DataMatrix`, `QR-Code`, etc.), valor crudo, origen de lectura (`zbarimg`, `dmtxread` o `ai_visual`), zona (`order` vs `products`) y estado (`decoded` / `rescued`).
    - **Por producto:** SKU, cantidad detectada vs. esperada, estado de coincidencia (`matched`, `missing`, `unexpected`, `quantity_mismatch`, `expired`, `batch_mismatch`) y porcentaje de campos de trazabilidad recuperados.
 4. **Datos adicionales de telemetría para la PoC:**
    - Latencia desglosada en milisegundos: `captureMs`, `cropMs`, `zbarMs`, `aiMs`, `validationMs` y `totalMs`.
@@ -54,7 +54,7 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
 - `public string $region` (`"order"` o `"products"`)
 - `public string $symbology`
 - `public string $rawValue`
-- `public string $source` (`"zbarimg"` o `"ai_visual"`)
+- `public string $source` (`"zbarimg"` para códigos 1D/QR, `"dmtxread"` para Data Matrix o `"ai_visual"` para productos rescatados por visión)
 - `toArray(bool $includeRawCode = true): array<string, string>`
 
 **`ProductAuditEntry`** (DTO `final class` con propiedades `readonly`):
@@ -127,7 +127,7 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
 7. **Persistencia:** `config/logging.json` decide `enabled`, `file_path` y `include_raw_codes`. Si `enabled: false`, se inyecta `NullAuditLogger` y no se escribe nada.
 
 ## 5. Criterios de Aceptación (Tests obligatorios)
-1. **Cálculo de porcentaje con rescate visual de IA:** Si una foto tiene 1 código de pedido + 2 códigos de producto leídos por `zbarimg` y 1 producto extra rescatado visualmente por Gemini (4 elementos en total, 3 por librería), `deterministicBarcodeSuccessRate` es `75.0` y `hybridBarcodeSuccessRate` es `100.0`.
+1. **Cálculo de porcentaje con rescate visual de IA:** Si una foto tiene 1 código de pedido + 2 códigos de producto leídos por los decoders deterministas y 1 producto extra rescatado visualmente por Gemini (4 elementos en total, 3 deterministas), `deterministicBarcodeSuccessRate` es `75.0` y `hybridBarcodeSuccessRate` es `100.0`.
 2. **Cálculo de porcentaje de productos frente al pedido:** Si un pedido espera 4 unidades totales y se validan correctamente 3, `productSuccessRate` es `75.0`.
 3. **Log ante fallo de extracción:** Si una foto no tiene código de pedido, se escribe igualmente una entrada válida en `var/log/scan_audit.jsonl` con `overallStatus: "extraction_failed"` y `orderNumber: null`.
 4. **Formato JSONL válido:** Tras procesar las 6 imágenes de muestra, el fichero de auditoría contiene exactamente 6 líneas, y cada línea es decodificable con `json_decode(..., JSON_THROW_ON_ERROR)`. En la Fase 3 se verifica con `ai.enabled: false`; la ejecución con Gemini real y sus tasas híbridas se comprueban en la Fase 4. *Nota: `sample_001`–`sample_003` son las originales; el cliente añadió `sample_004`–`sample_006` durante la Fase 3.*

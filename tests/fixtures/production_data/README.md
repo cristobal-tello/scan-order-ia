@@ -1,7 +1,7 @@
 # Fixtures de datos de producción (Fase 3, paso adicional §10)
 
 Snapshots anonimizados de lo que el programa en producción lee e interpreta para
-cada una de las 6 muestras. Se usan como ground truth de regresión, sin red y sin
+cada una de las 9 muestras. Se usan como ground truth de regresión, sin red y sin
 depender de Gemini.
 
 ## Ficheros
@@ -12,7 +12,7 @@ Un JSON por muestra:
 sample_001.json
 sample_002.json
 ...
-sample_006.json
+sample_009.json
 ```
 
 Cada fichero contiene el payload literal de cada código y los campos que
@@ -59,7 +59,7 @@ Cada fichero debe incluir:
 ## Política de snapshot
 
 - Los fixtures representan una captura concreta; no se actualizan solos.
-- Si producción cambia el formato del QR, se añade un nuevo snapshot y se
+- Si producción cambia el formato del Data Matrix, se añade un nuevo snapshot y se
   documenta la fecha.
 - Los tests no deben depender de campos volátiles (timestamps, tokens, IDs de
   sesión).

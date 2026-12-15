@@ -40,12 +40,16 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
                 {
                     "sku": "SKU-1001",
                     "quantity": 1,
-                    "expected_batch": null
+                    "expected_batch": null,
+                    "expected_expiration_date": null,
+                    "expected_manufacturing_date": null
                 },
                 {
                     "sku": "SKU-2045",
                     "quantity": 2,
-                    "expected_batch": "LOT-99A"
+                    "expected_batch": "LOT-99A",
+                    "expected_expiration_date": "2031-07-01",
+                    "expected_manufacturing_date": "2026-07-19"
                 }
             ]
         }
@@ -71,6 +75,8 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 - `public string $sku`
 - `public int $quantity`
 - `public ?string $expectedBatch`
+- `public ?string $expectedExpirationDate` (formato `YYYY-MM-DD` o `null`)
+- `public ?string $expectedManufacturingDate` (formato `YYYY-MM-DD` o `null`)
 
 **`ExpectedOrder`** (DTO `final class` con propiedades `readonly`):
 - `public string $orderNumber`

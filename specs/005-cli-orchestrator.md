@@ -49,7 +49,7 @@ Script ejecutable PHP (`#!/usr/bin/env php`) que carga `vendor/autoload.php`, ca
 
 **`ProcessCaptureCommand`** (Comando Symfony Console en `ScanOrderIa\Console`):
 - **Nombre del comando:** `scan:process`
-- **Descripción:** Captura una imagen, extrae códigos QR/barras mediante librería + IA, valida el pedido y registra métricas.
+- **Descripción:** Captura una imagen, extrae códigos de barras 1D y Data Matrix mediante librería + IA, valida el pedido y registra métricas.
 
 ## 4. Manejo de Errores y Casos Borde
 - **Fallo crítico de captura** (`CaptureFailedException` / `InvalidCaptureConfigException`): Si ni siquiera se logra obtener una imagen válida (ej. carpeta vacía o cámara desconectada), el comando informa el error de forma limpia en stderr y retorna `Command::FAILURE` sin generar un `CaptureAuditLog` de imagen inexistente. En `--format=json`, añade una entrada `capture_failed` al JSON de stdout (`image_file: null` cuando no hay un target concreto) para que el lote siga siendo parseable.

@@ -24,7 +24,7 @@ Implementar `SemanticParserInterface` con una clase `GeminiSemanticParser` que e
    - `generationConfig.responseSchema`: el JSON Schema definido en Spec 002, sección 4 (tipos en mayúsculas: `STRING`, `OBJECT`, `ARRAY`, `nullable: true`, y `extra_attributes` como array de objetos key-value).
 
 2. **Prompt del sistema:**
-   - Debe instruir al modelo a: analizar la imagen de productos ópticos (lentillas, soluciones, estuches), consolidar códigos de barras y QR que pertenezcan al mismo producto, normalizar fechas a ISO-8601 y extraer atributos adicionales.
+   - Debe instruir al modelo a: analizar la imagen de productos ópticos (lentillas, soluciones, estuches), consolidar códigos de barras y Data Matrix (2D) que pertenezcan al mismo producto, normalizar fechas a ISO-8601 y extraer atributos adicionales.
    - Si hay un GTIN GS1 `(01)` visible, debe usarlo como SKU (con preferencia sobre el número EAN/UPC legible) y normalizarlo a GTIN-14.
    - Debe distinguir la fecha de fabricación `(11)` (junto al icono de fábrica) de la fecha de caducidad `(17)`; la fecha grande junto al icono de fábrica nunca es la caducidad.
    - Debe transcribir el GTIN dígito a dígito, sin añadir, eliminar ni reordenar dígitos.

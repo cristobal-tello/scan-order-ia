@@ -21,7 +21,7 @@
       }
     },
     {
-      "symbology": "QR",
+      "symbology": "DataMatrix",
       "raw": "PEGAR_AQUI_EL_CONTENIDO_CRUDO_COMPLETO",
       "role": "product",
       "parsed": {

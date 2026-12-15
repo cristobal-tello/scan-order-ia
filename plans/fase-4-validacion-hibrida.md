@@ -122,6 +122,28 @@ EAN-13 (`0088290919888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
 - Clasificación de errores de autenticación de Gemini (401/403): ¿`configuration_error`,
   `extraction_failed` o un estado propio?
 
+### 2.5. Decoder compuesto para Data Matrix (2026-12-15)
+
+- [x] Confirmar que `zbarimg` (ZBar) no soporta Data Matrix y que era la causa de que el modo
+  offline solo leyera `sample_001`.
+- [x] Evaluar alternativas con las 6 muestras reales: `ZXingReader` 1.4.0 (paquete Debian) no
+  decodifica Data Matrix en estas fotos; `dmtxread` (libdmtx) sí.
+- [x] Integrar `DmtxBarcodeDecoder` + `CompositeBarcodeDecoder` y añadir `dmtx-utils` al
+  `Dockerfile`.
+- [x] Calibrar `decoder.data_matrix_scan_gap`: con `64` px, `dmtxread` decodifica `sample_002`
+  (`IN000792`), `sample_005` (GS1 completo) y los dos Data Matrix de `sample_006` en 5–8 s por
+  imagen. Sin rejilla, libdmtx tarda ~2 min por captura de 2048×1536.
+- [x] Decodificar la región de pedido solo con `zbarimg` (`orderDecoder`), porque el pedido es
+  `CODE-39`.
+- [ ] `sample_003`: libdmtx no decodifica su Data Matrix ni con la rejilla por defecto ni con
+  `-q 90`. Requiere preprocesado (ROI, enderezado, escalado) o el respaldo de la IA; queda como
+  siguiente paso.
+- **Discrepancia detectada:** el Data Matrix de `sample_005` decodificado por libdmtx contiene el
+  lote `J0041K61Q0`, mientras que la ground truth registra `J0041K6100` (lectura de la IA). El
+  valor va dentro del símbolo con corrección de errores, así que `J0041K61Q0` es la lectura
+  determinista; se deja pendiente la reconciliación con el dato de producción antes de tocar el
+  fixture.
+
 ## 3. Fuera de alcance
 
 - Nuevos módulos de dominio o cambios de arquitectura.
@@ -240,7 +262,10 @@ EAN-13 (`0088290919888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
   esporádicos. El timeout se elevó a 90 s y `GeminiSemanticParser` reintenta una vez los errores
   de transporte (`maxAttempts: 2`); los errores HTTP 4xx/5xx no se reintentan.
 - **Parser GS1 offline:** con `ai.enabled: false`, `Gs1DeterministicParser` interpreta los element
-  strings GS1 que `zbarimg` ya decodifica (GTIN, lote, fabricación y caducidad) sin red. Es la
-  base de la suite E2E offline y de las ejecuciones sin API key.
+  strings GS1 que decodifican `zbarimg` (1D/QR) y `dmtxread` (Data Matrix) sin red. Es la base de
+  la suite E2E offline y de las ejecuciones sin API key.
+- **Data Matrix en `sample_003`:** la rejilla de libdmtx (`data_matrix_scan_gap: 64`) no alcanza
+  su símbolo; el modo híbrido lo rescata con IA y el modo offline sigue dependiendo de
+  preprocesado. `sample_004` no tiene código de pedido y falla por diseño.
 - **Fixtures de ejemplo de producción:** `tests/fixtures/production_data/README.md` y
   `example.json` documentan el formato esperado; faltan los datos reales del cliente.
