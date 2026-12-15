@@ -56,10 +56,44 @@ final class GeminiSemanticParser implements SemanticParserInterface
     public function __construct(
         private readonly HttpClientInterface $httpClient,
         private readonly string $apiKey,
-        private readonly string $model = 'gemini-2.5-flash',
+        private readonly string $model = 'gemini-3.8-flash',
         private readonly float $temperature = 0.0,
-        private readonly int $timeoutSeconds = 30,
+        private readonly int $timeoutSeconds = 90,
+        private readonly string $provider = 'gemini',
+        private readonly string $project = '',
+        private readonly string $location = 'global',
+        private readonly int $maxAttempts = 2,
     ) {
+    }
+
+    public function isAiBacked(): bool
+    {
+        return true;
+    }
+
+    private function buildUrl(): string
+    {
+        if ($this->provider === 'vertex') {
+            if (trim($this->project) === '') {
+                throw new AiParsingException('Vertex AI provider requires a non-empty project.');
+            }
+
+            return sprintf(
+                'https://aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/google/models/%s:generateContent',
+                rawurlencode($this->project),
+                rawurlencode($this->location),
+                rawurlencode($this->model),
+            );
+        }
+
+        if ($this->provider !== 'gemini') {
+            throw new AiParsingException(sprintf('Unsupported AI provider: "%s".', $this->provider));
+        }
+
+        return sprintf(
+            'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent',
+            rawurlencode($this->model),
+        );
     }
 
     /**
@@ -93,18 +127,21 @@ final class GeminiSemanticParser implements SemanticParserInterface
             'Analyze the provided image of optical products (contact lenses, care solutions, lens cases, etc.). ' .
             'The raw decoded barcodes and QR codes detected by deterministic decoder are: %s. ' .
             'Consolidate matching barcodes/QR codes belonging to the same product, normalize manufacturing and expiration dates to ISO-8601 (YYYY-MM-DD), extract SKU, batch or serial numbers, and any extra optical attributes (such as power, base curve, diameter, volume, pack size). ' .
+            'Read GS1 element strings exactly as printed. The date next to a factory/manufacturing symbol with (11) is the manufacturing date; (17) is the expiration date. Never use the large human-readable date next to a factory symbol as the expiration date. Do not estimate or add a shelf life: if (11) or (17) is not legible, set manufacturing_date or expiration_date to null instead of guessing. ' .
+            'If a GS1 (01) GTIN is visible, use it as the SKU (padded to GTIN-14 if needed) instead of the human-readable EAN/UPC number. Transcribe its digits one by one, keeping all leading zeros, and do not add, remove or reorder digits. ' .
+            'If a GS1 (17) expiration date or (10) batch is visible, use those values. ' .
+            'If a product has no readable product barcode but the image shows a prescription or invoice line, construct the SKU from the product family and the key optical attributes using uppercase words separated by hyphens, for example "ACUVUE-OASYS-MULTIFOCAL-5.00-MID" for Acuvue Oasys Multifocal, power +5.00, add MID. ' .
+            'Include the power, addition, base curve, diameter and pack size in extra_attributes. ' .
             'If raw codes list is empty, perform visual fallback extraction of products directly from the image.',
             json_encode($rawCodesArray, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
         );
 
-        $url = sprintf(
-            'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent',
-            $this->model
-        );
+        $url = $this->buildUrl();
 
         $payload = [
             'contents' => [
                 [
+                    'role' => 'user',
                     'parts' => [
                         ['text' => $prompt],
                         [
@@ -118,29 +155,48 @@ final class GeminiSemanticParser implements SemanticParserInterface
             ],
             'generationConfig' => [
                 'temperature' => $this->temperature,
+                'mediaResolution' => 'MEDIA_RESOLUTION_HIGH',
                 'responseMimeType' => 'application/json',
                 'responseSchema' => self::SCHEMA,
             ],
         ];
 
-        try {
-            $response = $this->httpClient->request('POST', $url, [
-                'headers' => [
-                    'x-goog-api-key' => $this->apiKey,
-                    'Content-Type' => 'application/json',
-                ],
-                'json' => $payload,
-                'timeout' => $this->timeoutSeconds,
-            ]);
+        $content = '';
+        $attempt = 0;
+        while (true) {
+            $attempt++;
 
-            $statusCode = $response->getStatusCode();
-            $content = $response->getContent(false);
+            try {
+                $response = $this->httpClient->request('POST', $url, [
+                    'headers' => [
+                        'x-goog-api-key' => $this->apiKey,
+                        'Content-Type' => 'application/json',
+                    ],
+                    'json' => $payload,
+                    'timeout' => $this->timeoutSeconds,
+                ]);
 
-            if ($statusCode !== 200) {
-                throw new AiParsingException(sprintf('Gemini API returned status %d: %s', $statusCode, $content));
+                $statusCode = $response->getStatusCode();
+                $content = $response->getContent(false);
+
+                if ($statusCode !== 200) {
+                    throw new AiParsingException(sprintf('Gemini API returned status %d: %s', $statusCode, $content));
+                }
+
+                break;
+            } catch (TransportExceptionInterface $e) {
+                if ($attempt >= $this->maxAttempts) {
+                    throw new AiParsingException(
+                        sprintf(
+                            'Gemini API transport error after %d attempt(s): %s',
+                            $attempt,
+                            $e->getMessage(),
+                        ),
+                        0,
+                        $e,
+                    );
+                }
             }
-        } catch (TransportExceptionInterface $e) {
-            throw new AiParsingException(sprintf('Gemini API transport error: %s', $e->getMessage()), 0, $e);
         }
 
         /** @var mixed $decoded */
@@ -163,8 +219,13 @@ final class GeminiSemanticParser implements SemanticParserInterface
             throw new AiParsingException('Gemini API response candidate missing content parts.');
         }
 
-        /** @var mixed $textPart */
-        $textPart = is_array($parts[0]) ? ($parts[0]['text'] ?? null) : null;
+        $textPart = null;
+        foreach ($parts as $part) {
+            if (is_array($part) && isset($part['text']) && is_string($part['text'])) {
+                $textPart = $part['text'];
+                break;
+            }
+        }
         if (!is_string($textPart)) {
             throw new AiParsingException('Gemini API response text part is missing or not a string.');
         }

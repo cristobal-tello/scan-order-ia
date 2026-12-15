@@ -41,7 +41,8 @@ final class CodeExtractor implements CodeExtractorInterface
             ));
 
             // 4. Parse products via semantic parser (or fallback logic)
-            $aiInvoked = !($this->fallbackOnly && $productCodes !== []);
+            $aiInvoked = $this->semanticParser->isAiBacked()
+                && !($this->fallbackOnly && $productCodes !== []);
             $products = $this->resolveProducts($productCodes, $image->path);
 
             return new ExtractionResult(
@@ -67,15 +68,15 @@ final class CodeExtractor implements CodeExtractorInterface
     private function resolveProducts(array $productCodes, string $imagePath): array
     {
         if ($this->fallbackOnly && $productCodes !== []) {
-            // In fallback-only mode with codes available, build products locally
-            $products = [];
-            foreach ($productCodes as $code) {
-                $products[] = new ExtractedProduct(
-                    sku: $code->data,
-                    rawCodes: [$code],
-                );
+            // AI-backed parser in on-demand mode: never call the model when codes exist.
+            if ($this->semanticParser->isAiBacked()) {
+                return $this->rawProducts($productCodes);
             }
-            return $products;
+
+            // Deterministic parser: enrich the codes (e.g. GS1 element strings) without network.
+            $products = $this->semanticParser->parseProducts($productCodes, $imagePath);
+
+            return $products !== [] ? $products : $this->rawProducts($productCodes);
         }
 
         // Hybrid mode: always call semantic parser, or fallback-only with no codes
@@ -83,6 +84,23 @@ final class CodeExtractor implements CodeExtractorInterface
 
         if ($products === []) {
             throw new NoProductsDetectedException('No products detected by decoder or semantic parser.');
+        }
+
+        return $products;
+    }
+
+    /**
+     * @param list<RawDecodedCode> $productCodes
+     * @return list<ExtractedProduct>
+     */
+    private function rawProducts(array $productCodes): array
+    {
+        $products = [];
+        foreach ($productCodes as $code) {
+            $products[] = new ExtractedProduct(
+                sku: $code->data,
+                rawCodes: [$code],
+            );
         }
 
         return $products;

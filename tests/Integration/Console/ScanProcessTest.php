@@ -64,6 +64,19 @@ final class ScanProcessTest extends TestCase
     public function testJsonConfigurationErrorReturnsInvalidCodeAndJsonOnStdout(): void
     {
         $configDir = $this->createTempConfigDir();
+
+        // AI enabled is what makes the API key mandatory.
+        $extractionPath = $configDir . '/extraction.json';
+        $extraction = json_decode(
+            (string) file_get_contents($extractionPath),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+        self::assertIsArray($extraction);
+        $extraction['ai']['enabled'] = true;
+        file_put_contents($extractionPath, json_encode($extraction, JSON_THROW_ON_ERROR));
+
         $origKey = getenv('GEMINI_API_KEY');
         putenv('GEMINI_API_KEY=');
 
@@ -120,6 +133,34 @@ final class ScanProcessTest extends TestCase
             $logLines = file($configDir . '/audit.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
             self::assertNotFalse($logLines);
             self::assertCount(1, $logLines);
+        } finally {
+            $this->restoreApiKey($origKey);
+        }
+    }
+
+    public function testOfflineModeDoesNotRequireApiKey(): void
+    {
+        $configDir = $this->createTempConfigDir();
+        $origKey = getenv('GEMINI_API_KEY');
+        putenv('GEMINI_API_KEY=');
+
+        try {
+            $command = new ProcessCaptureCommand();
+            $tester = new CommandTester($command);
+
+            $exitCode = $tester->execute([
+                'target' => 'sample_001.jpg',
+                '--format' => 'json',
+                '--config-dir' => $configDir,
+            ], ['capture_stderr_separately' => true]);
+
+            self::assertSame(0, $exitCode);
+            self::assertSame('', $tester->getErrorOutput());
+
+            $decoded = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($decoded);
+            self::assertSame('valid', $decoded['status']);
+            self::assertFalse($decoded['ai_invoked']);
         } finally {
             $this->restoreApiKey($origKey);
         }

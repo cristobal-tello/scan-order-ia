@@ -111,7 +111,7 @@ final class CodeExtractorTest extends TestCase
         self::assertSame('2600042', $result->orderNumber);
     }
 
-    public function testFallbackOnlySkipsSemanticParserWhenCodesAvailable(): void
+    public function testFallbackOnlyCallsDeterministicParserWithCodes(): void
     {
         $orderCode = new RawDecodedCode('CODE-39', '2600042', 0);
         $productCode = new RawDecodedCode('EAN-13', '8001234567890', 100);
@@ -126,7 +126,114 @@ final class CodeExtractorTest extends TestCase
         );
 
         $parser = $this->createMock(SemanticParserInterface::class);
+        $parser->method('isAiBacked')->willReturn(false);
+        $parser->expects(self::once())
+            ->method('parseProducts')
+            ->with([$productCode], $this->tempImage)
+            ->willReturn([new ExtractedProduct(sku: '8001234567890', rawCodes: [$productCode])]);
+
+        $extractor = new CodeExtractor(
+            cropper: $cropper,
+            decoder: $decoder,
+            semanticParser: $parser,
+            orderValidator: new OrderCodeValidator(),
+            orderRegion: new BoundingBox(0.40, 0.0, 0.60, 0.50),
+            fallbackOnly: true,
+        );
+
+        $image = new CapturedImage($this->tempImage, 'test', 'image/jpeg', new \DateTimeImmutable());
+        $result = $extractor->extract($image, new \DateTimeImmutable('2026-06-15'));
+
+        self::assertCount(1, $result->products);
+        self::assertSame('8001234567890', $result->products[0]->sku);
+        self::assertFalse($result->aiInvoked);
+    }
+
+    public function testFallbackOnlySkipsAiBackedParserWhenCodesExist(): void
+    {
+        $orderCode = new RawDecodedCode('CODE-39', '2600042', 0);
+        $productCode = new RawDecodedCode('EAN-13', '8001234567890', 100);
+
+        $cropper = $this->createMock(ImageCropperInterface::class);
+        $cropper->method('crop')->willReturn($this->tempImage);
+
+        $decoder = $this->createMock(BarcodeDecoderInterface::class);
+        $decoder->method('decode')->willReturnOnConsecutiveCalls(
+            [$orderCode],
+            [$orderCode, $productCode],
+        );
+
+        $parser = $this->createMock(SemanticParserInterface::class);
+        $parser->method('isAiBacked')->willReturn(true);
         $parser->expects(self::never())->method('parseProducts');
+
+        $extractor = new CodeExtractor(
+            cropper: $cropper,
+            decoder: $decoder,
+            semanticParser: $parser,
+            orderValidator: new OrderCodeValidator(),
+            orderRegion: new BoundingBox(0.40, 0.0, 0.60, 0.50),
+            fallbackOnly: true,
+        );
+
+        $image = new CapturedImage($this->tempImage, 'test', 'image/jpeg', new \DateTimeImmutable());
+        $result = $extractor->extract($image, new \DateTimeImmutable('2026-06-15'));
+
+        self::assertCount(1, $result->products);
+        self::assertSame('8001234567890', $result->products[0]->sku);
+        self::assertFalse($result->aiInvoked);
+    }
+
+    public function testHybridModeMarksAiInvokedWhenParserIsAiBacked(): void
+    {
+        $orderCode = new RawDecodedCode('CODE-39', '2600042', 0);
+        $productCode = new RawDecodedCode('EAN-13', '8001234567890', 150);
+
+        $cropper = $this->createMock(ImageCropperInterface::class);
+        $cropper->method('crop')->willReturn($this->tempImage);
+
+        $decoder = $this->createMock(BarcodeDecoderInterface::class);
+        $decoder->method('decode')->willReturnOnConsecutiveCalls(
+            [$orderCode],
+            [$orderCode, $productCode],
+        );
+
+        $parser = $this->createMock(SemanticParserInterface::class);
+        $parser->method('isAiBacked')->willReturn(true);
+        $parser->method('parseProducts')
+            ->willReturn([new ExtractedProduct(sku: 'AI-SKU', rawCodes: [$productCode])]);
+
+        $extractor = new CodeExtractor(
+            cropper: $cropper,
+            decoder: $decoder,
+            semanticParser: $parser,
+            orderValidator: new OrderCodeValidator(),
+            orderRegion: new BoundingBox(0.40, 0.0, 0.60, 0.50),
+        );
+
+        $image = new CapturedImage($this->tempImage, 'test', 'image/jpeg', new \DateTimeImmutable());
+        $result = $extractor->extract($image, new \DateTimeImmutable('2026-06-15'));
+
+        self::assertTrue($result->aiInvoked);
+    }
+
+    public function testFallbackOnlyFallsBackToRawSkuWhenParserReturnsEmpty(): void
+    {
+        $orderCode = new RawDecodedCode('CODE-39', '2600042', 0);
+        $productCode = new RawDecodedCode('EAN-13', '8001234567890', 100);
+
+        $cropper = $this->createMock(ImageCropperInterface::class);
+        $cropper->method('crop')->willReturn($this->tempImage);
+
+        $decoder = $this->createMock(BarcodeDecoderInterface::class);
+        $decoder->method('decode')->willReturnOnConsecutiveCalls(
+            [$orderCode],
+            [$orderCode, $productCode],
+        );
+
+        $parser = $this->createMock(SemanticParserInterface::class);
+        $parser->method('isAiBacked')->willReturn(false);
+        $parser->method('parseProducts')->willReturn([]);
 
         $extractor = new CodeExtractor(
             cropper: $cropper,
@@ -158,6 +265,7 @@ final class CodeExtractorTest extends TestCase
         );
 
         $parser = $this->createMock(SemanticParserInterface::class);
+        $parser->method('isAiBacked')->willReturn(true);
         $parser->expects(self::once())
             ->method('parseProducts')
             ->with([], $this->tempImage)

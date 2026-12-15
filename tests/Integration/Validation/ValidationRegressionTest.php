@@ -8,7 +8,6 @@ use PHPUnit\Framework\TestCase;
 use ScanOrderIa\Extraction\ExtractedProduct;
 use ScanOrderIa\Extraction\ExtractionResult;
 use ScanOrderIa\Extraction\RawDecodedCode;
-use ScanOrderIa\Validation\DiscrepancyType;
 use ScanOrderIa\Validation\JsonOrderRepository;
 use ScanOrderIa\Validation\OrderValidator;
 use ScanOrderIa\Validation\ValidationStatus;
@@ -35,7 +34,7 @@ final class ValidationRegressionTest extends TestCase
     {
         $report = $this->validate('265495312', [
             new ExtractedProduct(
-                sku: '0730822254878',
+                sku: '00730822254878',
                 batchOrSerial: 'C4101956',
                 expirationDate: '2033-05-31',
             ),
@@ -49,38 +48,31 @@ final class ValidationRegressionTest extends TestCase
     public function testSample002IsValid(): void
     {
         $report = $this->validate('260456203', [
-            new ExtractedProduct(sku: '00088299019888', expirationDate: '2031-07-01'),
-            new ExtractedProduct(sku: '00088299019250', expirationDate: '2031-07-01'),
+            new ExtractedProduct(sku: '00888290919888', expirationDate: '2031-07-01'),
+            new ExtractedProduct(sku: '00888290919260', expirationDate: '2031-07-01'),
         ]);
 
         self::assertSame(ValidationStatus::VALID, $report->status);
         self::assertSame([], $report->discrepancies);
     }
 
-    public function testSample003HasTwoExpiredProducts(): void
+    public function testSample003IsValidWithFutureExpirationDates(): void
     {
         $report = $this->validate('266578566', [
-            new ExtractedProduct(sku: '08457688187294', expirationDate: '2026-09-16'),
-            new ExtractedProduct(sku: '08457688181924', expirationDate: '2026-10-05'),
+            new ExtractedProduct(sku: '00785810729128', expirationDate: '2031-08-15'),
+            new ExtractedProduct(sku: '00785810729135', expirationDate: '2031-09-03'),
         ]);
 
-        self::assertSame(ValidationStatus::INVALID, $report->status);
-        self::assertCount(2, $report->discrepancies);
-        self::assertSame(
-            [DiscrepancyType::EXPIRED_PRODUCT, DiscrepancyType::EXPIRED_PRODUCT],
-            array_map(
-                static fn ($discrepancy): DiscrepancyType => $discrepancy->type,
-                $report->discrepancies
-            )
-        );
+        self::assertSame(ValidationStatus::VALID, $report->status);
+        self::assertSame([], $report->discrepancies);
     }
 
     public function testSample005IsValid(): void
     {
         $report = $this->validate('269695803', [
             new ExtractedProduct(
-                sku: '888290921713',
-                batchOrSerial: 'J0041K6 100',
+                sku: '00888290921713',
+                batchOrSerial: 'J0041K6100',
                 expirationDate: '2031-09-01',
             ),
         ]);

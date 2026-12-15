@@ -5,7 +5,7 @@
             "customer_reference": "SAMPLE-001",
             "lines": [
                 {
-                    "sku": "0730822254878",
+                    "sku": "00730822254878",
                     "quantity": 1,
                     "expected_batch": null
                 }
@@ -16,12 +16,12 @@
             "customer_reference": "SAMPLE-002",
             "lines": [
                 {
-                    "sku": "00088299019888",
+                    "sku": "00888290919888",
                     "quantity": 1,
                     "expected_batch": null
                 },
                 {
-                    "sku": "00088299019250",
+                    "sku": "00888290919260",
                     "quantity": 1,
                     "expected_batch": null
                 }
@@ -32,12 +32,12 @@
             "customer_reference": "SAMPLE-003",
             "lines": [
                 {
-                    "sku": "08457688187294",
+                    "sku": "00785810729128",
                     "quantity": 1,
                     "expected_batch": null
                 },
                 {
-                    "sku": "08457688181924",
+                    "sku": "00785810729135",
                     "quantity": 1,
                     "expected_batch": null
                 }
@@ -48,7 +48,7 @@
             "customer_reference": "SAMPLE-005",
             "lines": [
                 {
-                    "sku": "888290921713",
+                    "sku": "00888290921713",
                     "quantity": 1,
                     "expected_batch": null
                 }

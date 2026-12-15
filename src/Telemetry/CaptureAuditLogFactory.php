@@ -9,6 +9,7 @@ use ScanOrderIa\Extraction\ExtractedProduct;
 use ScanOrderIa\Extraction\ExtractionResult;
 use ScanOrderIa\Validation\DiscrepancyType;
 use ScanOrderIa\Validation\ExpectedOrderLine;
+use ScanOrderIa\Validation\SkuNormalizer;
 use ScanOrderIa\Validation\ValidationReport;
 
 final class CaptureAuditLogFactory
@@ -245,6 +246,6 @@ final class CaptureAuditLogFactory
 
     private static function normalize(string $value): string
     {
-        return strtoupper(trim($value));
+        return SkuNormalizer::normalize($value);
     }
 }

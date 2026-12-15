@@ -23,6 +23,8 @@ final class ExtractionConfig
 
     public readonly string $aiProvider;
     public readonly string $aiModel;
+    public readonly string $aiProject;
+    public readonly string $aiLocation;
     public readonly bool $aiEnabled;
     public readonly bool $aiFallbackOnly;
     public readonly float $aiTemperature;
@@ -48,6 +50,8 @@ final class ExtractionConfig
 
         $this->aiProvider = $this->nonEmptyString($data, 'ai.provider');
         $this->aiModel = $this->nonEmptyString($data, 'ai.model');
+        $this->aiProject = $this->optionalString($data, 'ai.project', '');
+        $this->aiLocation = $this->optionalString($data, 'ai.location', 'global');
         $this->aiEnabled = $this->optionalBool($data, 'ai.enabled', true);
         $this->aiFallbackOnly = $this->strictBool($data, 'ai.fallback_only');
         $this->aiTemperature = $this->floatInRange($data, 'ai.temperature', 0.0, 2.0);
@@ -132,6 +136,32 @@ final class ExtractionConfig
         }
 
         return $value;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function optionalString(array $data, string $dotPath, string $default): string
+    {
+        $keys = explode('.', $dotPath);
+        $current = $data;
+
+        foreach ($keys as $key) {
+            if (!is_array($current) || !array_key_exists($key, $current)) {
+                return $default;
+            }
+            $current = $current[$key];
+        }
+
+        if ($current === null) {
+            return $default;
+        }
+
+        if (!is_string($current)) {
+            throw new InvalidConfigException(sprintf('Config key "%s" must be a string, got %s.', $dotPath, get_debug_type($current)));
+        }
+
+        return trim($current);
     }
 
     /**

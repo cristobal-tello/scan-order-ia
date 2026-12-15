@@ -18,7 +18,7 @@ final class JsonOrderRepository implements OrderRepositoryInterface
 
     public function findByOrderNumber(string $orderNumber): ?ExpectedOrder
     {
-        return $this->orders[self::normalize($orderNumber)] ?? null;
+        return $this->orders[self::normalizeKey($orderNumber)] ?? null;
     }
 
     /**
@@ -57,7 +57,7 @@ final class JsonOrderRepository implements OrderRepositoryInterface
             }
 
             $order = $this->mapOrder((string) $rawKey, $rawOrder);
-            $key = self::normalize($order->orderNumber);
+            $key = self::normalizeKey($order->orderNumber);
 
             if (isset($orders[$key])) {
                 throw new OrderRepositoryException(sprintf(
@@ -122,7 +122,7 @@ final class JsonOrderRepository implements OrderRepositoryInterface
                 $expectedBatch = null;
             }
 
-            $normalizedSku = self::normalize($sku);
+            $normalizedSku = SkuNormalizer::normalize($sku);
             if (isset($seenSkus[$normalizedSku])) {
                 throw new OrderRepositoryException(sprintf(
                     'Order "%s" contains duplicated SKU "%s".',
@@ -138,7 +138,7 @@ final class JsonOrderRepository implements OrderRepositoryInterface
         return new ExpectedOrder($orderNumber, $lines);
     }
 
-    private static function normalize(string $value): string
+    private static function normalizeKey(string $value): string
     {
         return strtoupper(trim($value));
     }

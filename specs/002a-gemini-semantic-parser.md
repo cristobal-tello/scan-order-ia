@@ -1,19 +1,22 @@
 # Especificación 002a: GeminiSemanticParser (Implementación real de SemanticParserInterface)
 
-- **Estado:** Implementado / Verificado con dobles de prueba. La llamada real a Gemini con clave válida se verifica en la Fase 4 (ver `plans/fase-4-validacion-hibrida.md`).
+- **Estado:** Implementado / Verificado con dobles de prueba y con llamadas reales a Vertex AI (Fase 4). La comparativa completa de las 6 muestras se documenta en `plans/fase-4-validacion-hibrida.md`.
 - **Fase:** 2
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** Spec 002 (contratos, DTOs y JSON Schema ya definidos)
 - **Independiente de:** Spec 002b (ExtractionConfig + ExtractionFactory)
 
 ## 1. Objetivo
-Implementar `SemanticParserInterface` con una clase `GeminiSemanticParser` que envíe los códigos crudos decodificados y la imagen a la API de Gemini (modelo configurable, por defecto `gemini-2.5-flash`) usando Structured Output (JSON Schema estricto) y devuelva `list<ExtractedProduct>`.
+Implementar `SemanticParserInterface` con una clase `GeminiSemanticParser` que envíe los códigos crudos decodificados y la imagen a la API de Gemini o a Vertex AI (proveedor y modelo configurables, por defecto `gemini-3.8-flash`) usando Structured Output (JSON Schema estricto) y devuelva `list<ExtractedProduct>`.
 
 ## 2. Requisitos Funcionales
 
-1. **Llamada a la API de Gemini:**
-   - Endpoint: `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`
-   - Autenticación: header HTTP `x-goog-api-key` con valor de `GEMINI_API_KEY`.
+1. **Llamada a la API de Gemini o Vertex AI:**
+   - Proveedor `gemini`: endpoint `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`.
+   - Proveedor `vertex`: endpoint `https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google/models/{model}:generateContent`.
+   - Autenticación: header HTTP `x-goog-api-key` con valor de `GEMINI_API_KEY` en ambos proveedores.
+   - El cuerpo incluye `contents[0].role = "user"` (obligatorio en Vertex AI y aceptado por Gemini).
+   - Para `vertex`, `project` y `location` son obligatorios; si falta `project`, lanzar `AiParsingException`.
    - La imagen se envía como `inlineData` (base64 + mime type `image/jpeg`).
    - Los códigos crudos se envían como texto en el prompt del sistema, formateados como lista JSON.
    - `generationConfig.temperature` configurable (por defecto `0.0`).
@@ -22,6 +25,11 @@ Implementar `SemanticParserInterface` con una clase `GeminiSemanticParser` que e
 
 2. **Prompt del sistema:**
    - Debe instruir al modelo a: analizar la imagen de productos ópticos (lentillas, soluciones, estuches), consolidar códigos de barras y QR que pertenezcan al mismo producto, normalizar fechas a ISO-8601 y extraer atributos adicionales.
+   - Si hay un GTIN GS1 `(01)` visible, debe usarlo como SKU (con preferencia sobre el número EAN/UPC legible) y normalizarlo a GTIN-14.
+   - Debe distinguir la fecha de fabricación `(11)` (junto al icono de fábrica) de la fecha de caducidad `(17)`; la fecha grande junto al icono de fábrica nunca es la caducidad.
+   - Debe transcribir el GTIN dígito a dígito, sin añadir, eliminar ni reordenar dígitos.
+   - Si hay `(17)` o `(10)` visibles, debe usarlos como fecha de caducidad y lote/serie.
+   - Si el producto no tiene código de barras legible pero la imagen muestra una línea de factura/receta, debe construir un SKU semántico a partir de la familia y los atributos ópticos (potencia, adición), con el patrón `FAMILIA-POTENCIA-ADD` en mayúsculas y separado por guiones.
    - Cuando `$rawCodes` esté vacío, el prompt debe indicar que intente rescatar productos visualmente desde la imagen.
    - El prompt debe estar en inglés para maximizar la calidad del modelo.
 
@@ -33,7 +41,10 @@ Implementar `SemanticParserInterface` con una clase `GeminiSemanticParser` que e
    - Si la respuesta no contiene JSON válido o no cumple el schema, lanzar `AiParsingException`.
 
 4. **Manejo de errores:**
-   - Timeout configurable (por defecto 30s) pasado como opción del HTTP client.
+   - Timeout configurable (por defecto 90s) pasado como opción del HTTP client.
+   - Reintentos configurable (`maxAttempts`, por defecto `2`) solo para errores de transporte
+     (timeouts, cortes de conexión). Los errores HTTP 4xx/5xx no se reintentan porque son
+     deterministas. El último error de transporte se propaga como `AiParsingException`.
    - Error HTTP (4xx/5xx): lanzar `AiParsingException` con código de estado y cuerpo.
    - JSON inválido o sin clave `products`: lanzar `AiParsingException`.
    - `GEMINI_API_KEY` vacío o no definido: lanzar `AiParsingException` con mensaje descriptivo.
@@ -56,14 +67,20 @@ final class GeminiSemanticParser implements SemanticParserInterface
     public function __construct(
         private readonly HttpClientInterface $httpClient,
         private readonly string $apiKey,
-        private readonly string $model = 'gemini-2.5-flash',
+        private readonly string $model = 'gemini-3.8-flash',
         private readonly float $temperature = 0.0,
-        private readonly int $timeoutSeconds = 30,
+        private readonly int $timeoutSeconds = 90,
+        private readonly string $provider = 'gemini',
+        private readonly string $project = '',
+        private readonly string $location = 'global',
+        private readonly int $maxAttempts = 2,
     ) {}
 
     /** @param list<RawDecodedCode> $rawCodes
      *  @return list<ExtractedProduct> */
     public function parseProducts(array $rawCodes, string $imagePath): array;
+
+    public function isAiBacked(): bool; // true
 }
 ```
 
@@ -73,6 +90,7 @@ final class GeminiSemanticParser implements SemanticParserInterface
 {
   "contents": [
     {
+      "role": "user",
       "parts": [
         { "text": "<system prompt con códigos crudos>" },
         { "inlineData": { "mimeType": "image/jpeg", "data": "<base64>" } }
@@ -113,20 +131,24 @@ Todos los tests usan `MockHttpClient` de Symfony. Cero llamadas reales a Gemini.
 7. **Respuesta JSON sin clave `products`:** Mock devuelve `{"other": []}`, verificar `AiParsingException`.
 8. **API key vacía:** Constructor con `apiKey: ''`, verificar `AiParsingException` al llamar `parseProducts`.
 9. **Timeout / TransportException:** Mock lanza `TransportExceptionInterface`, verificar `AiParsingException`.
+10. **Proveedor Vertex AI:** Constructor con `provider: 'vertex'`, `project: 'test-project'` y `location: 'global'`; el mock verifica la URL de Vertex y que `contents[0].role` sea `"user"`.
 
 ### 4.2. Verificación del request enviado (Request Assertions & Binding)
 
-En los tests 1-3, además de verificar la respuesta, inspeccionar el request del mock para asegurar:
-- URL corresponde al endpoint sin query param de api key (`https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`).
+En los tests 1-3 y 10, además de verificar la respuesta, inspeccionar el request del mock para asegurar:
+- URL corresponde al endpoint del proveedor sin query param de api key:
+  - `gemini`: `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`.
+  - `vertex`: `https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google/models/{model}:generateContent`.
 - Header `x-goog-api-key` contiene la API key correcta.
+- `contents[0].role` es `"user"`.
 - Body contiene `inlineData` con base64 de la imagen.
 - Body contiene los códigos crudos formateados en el prompt.
 - `generationConfig` incluye `temperature`, `responseMimeType` y `responseSchema` (con tipos en UPPERCASE).
 
 ## 5. Criterios de Aceptación
 
-1. `GeminiSemanticParser` implementa `SemanticParserInterface`.
-2. Los tests unitarios (incluyendo timeout, request assertions de headers/url y binding 3/2) pasan en verde.
+1. `GeminiSemanticParser` implementa `SemanticParserInterface` y soporta los proveedores `gemini` y `vertex`.
+2. Los tests unitarios (incluyendo timeout, request assertions de headers/url, binding 3/2 y endpoint de Vertex AI) pasan en verde.
 3. `make check` (cs + stan + test) pasa sin errores.
 4. No se realiza ninguna llamada HTTP real en los tests.
 5. El prompt del sistema cubre los casos: códigos crudos presentes y códigos crudos vacíos (rescate visual).

@@ -42,7 +42,7 @@ final class OrderValidator implements OrderValidatorInterface
         /** @var array<string, list<ExtractedProduct>> $detectedBySku */
         $detectedBySku = [];
         foreach ($extractionResult->products as $product) {
-            $detectedBySku[self::normalize($product->sku)][] = $product;
+            $detectedBySku[SkuNormalizer::normalize($product->sku)][] = $product;
         }
 
         $discrepancies = [];
@@ -51,7 +51,7 @@ final class OrderValidator implements OrderValidatorInterface
         $matchedUnits = 0;
 
         foreach ($order->lines as $line) {
-            $normalizedSku = self::normalize($line->sku);
+            $normalizedSku = SkuNormalizer::normalize($line->sku);
             $expectedSkus[$normalizedSku] = true;
             $expectedUnits += $line->quantity;
             $units = $detectedBySku[$normalizedSku] ?? [];
@@ -235,7 +235,7 @@ final class OrderValidator implements OrderValidatorInterface
             return false;
         }
 
-        return self::normalize($unit->batchOrSerial) === self::normalize($line->expectedBatch);
+        return self::normalizeKey($unit->batchOrSerial) === self::normalizeKey($line->expectedBatch);
     }
 
     private function isExpired(ExtractedProduct $unit, string $referenceDay): bool
@@ -256,7 +256,7 @@ final class OrderValidator implements OrderValidatorInterface
         return $parsed !== false && $parsed->format('Y-m-d') === $date;
     }
 
-    private static function normalize(string $value): string
+    private static function normalizeKey(string $value): string
     {
         return strtoupper(trim($value));
     }

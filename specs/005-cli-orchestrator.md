@@ -26,7 +26,7 @@ Proveer un caso de uso coordinador (`ProcessCaptureUseCase`) y una interfaz de l
 4. **Carga de variables de entorno (`vlucas/phpdotenv`):**
    - Se añade la dependencia de producción `vlucas/phpdotenv` (`^5.6`) a `composer.json` para que `bin/console` pueda leer `.env` de forma estándar, sin loader propio.
    - La carga debe ser tolerante a que el fichero no exista (bajo Docker Compose las variables ya llegan inyectadas por `env_file`) y no debe sobrescribir variables de entorno ya definidas en el proceso.
-   - `GEMINI_API_KEY` vacía o ausente se considera error de configuración y devuelve `Command::INVALID` (2) antes de procesar ninguna imagen.
+   - `GEMINI_API_KEY` vacía o ausente se considera error de configuración y devuelve `Command::INVALID` (2) antes de procesar ninguna imagen cuando `ai.enabled: true`. Con `ai.enabled: false` la clave no es necesaria.
 
 ## 3. Contrato Técnico (Interfaces, Scripts y DTOs)
 
@@ -53,7 +53,7 @@ Script ejecutable PHP (`#!/usr/bin/env php`) que carga `vendor/autoload.php`, ca
 
 ## 4. Manejo de Errores y Casos Borde
 - **Fallo crítico de captura** (`CaptureFailedException` / `InvalidCaptureConfigException`): Si ni siquiera se logra obtener una imagen válida (ej. carpeta vacía o cámara desconectada), el comando informa el error de forma limpia en stderr y retorna `Command::FAILURE` sin generar un `CaptureAuditLog` de imagen inexistente. En `--format=json`, añade una entrada `capture_failed` al JSON de stdout (`image_file: null` cuando no hay un target concreto) para que el lote siga siendo parseable.
-- **Errores de configuración:** un `--config-dir` inválido, un `orders.json` mal formado o una API key ausente devuelven `Command::INVALID` (2), escriben el mensaje humano en stderr y, con `--format=json`, emiten un objeto `configuration_error` en stdout.
+- **Errores de configuración:** un `--config-dir` inválido, un `orders.json` mal formado o una API key ausente con `ai.enabled: true` devuelven `Command::INVALID` (2), escriben el mensaje humano en stderr y, con `--format=json`, emiten un objeto `configuration_error` en stdout.
 - **Errores de procesamiento:** fallos no clasificables como captura o extracción (por ejemplo, no poder escribir el fichero de auditoría) se registran como `processing_failed`, se informan por stderr y devuelven `1`.
 - **Procesamiento en lote** (sin `target` en modo `filesystem`): Si hay 6 fotos en `tests/fixtures/samples/` y alguna falla, el comando registra el fallo en el fichero de auditoría, continúa procesando las fotos restantes y al finalizar devuelve código de salida `1` con el resumen.
 - **Nombre suelto de imagen:** `scan:process sample_001.jpg` resuelve el nombre contra el `input_directory` de `config/devices.json`; no es necesario pasar la ruta completa. El `input_directory` tiene prioridad sobre un archivo homónimo en el directorio de trabajo.
@@ -64,10 +64,11 @@ Script ejecutable PHP (`#!/usr/bin/env php`) que carga `vendor/autoload.php`, ca
 1. **Timings:** `captureMs`, `extractionMs`, `validationMs` y `totalMs` se miden con `hrtime(true)`. `cropMs`, `zbarMs` y `aiMs` se mantienen a `0.0` como limitación documentada hasta que Extracción exponga instrumentación fina.
 2. **Salida JSON en lote:** un `target` produce un objeto JSON; varios targets producen un array. Los errores de captura se incluyen como entradas `capture_failed`, los de procesamiento como `processing_failed`, y los mensajes legibles van a stderr. Cuando el fallo ocurre antes de resolver targets (directorio inexistente) o al capturar en lote, `image_file` es `null`.
 3. **Orden de pedidos:** si existe `{config-dir}/orders.json` se usa; si no, se usa `tests/fixtures/orders.json`.
-4. **API key:** `GEMINI_API_KEY` vacía o ausente es error de configuración (`2`) antes de procesar; con `ai.enabled: false` la clave sigue siendo obligatoria por contrato del bootstrap, aunque no se use para red.
+4. **API key:** `GEMINI_API_KEY` vacía o ausente es error de configuración (`2`) antes de procesar cuando `ai.enabled: true`. Con `ai.enabled: false` el bootstrap usa `Gs1DeterministicParser` y la clave no es obligatoria.
 5. **Auditoría:** toda extracción fallida deja entrada; ningún fallo de captura genera `CaptureAuditLog`.
 6. **`ai_model`:** se registra en la auditoría solo cuando `ExtractionResult::$aiInvoked` es `true`; en modo determinista/offline queda `null`.
 7. **Rutas relativas:** `input_directory` de `devices.json` y `file_path` de `logging.json` se resuelven contra la raíz del proyecto, no contra el directorio de trabajo.
+8. **Campos JSON de extracción:** además de `image_file`, `order_number`, `status`, `is_success` y `discrepancies`, la salida incluye `order_code` (simbología y dato del `CODE-39`), `ai_invoked` y `products` con SKU, lote, fechas y códigos crudos. Así el JSON es autosuficiente para integraciones sin depender del JSONL de auditoría.
 8. **Clasificación de errores:** solo `CaptureException` se etiqueta como `capture_failed`; cualquier otro fallo durante `execute()` se etiqueta como `processing_failed`. Un `orders.json` inválido se detecta al construir el repositorio y se trata como `configuration_error` (exit 2).
 9. **Validación híbrida real (diferida a Fase 4):** la Fase 3 se cierra con el E2E offline. La clave real de Gemini, la reconciliación de `orders.json`/ground truth, la canonicalización GTIN y la clasificación de errores de autenticación se abordan en `plans/fase-4-validacion-hibrida.md`.
 

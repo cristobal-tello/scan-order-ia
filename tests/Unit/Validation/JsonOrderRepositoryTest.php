@@ -21,7 +21,7 @@ final class JsonOrderRepositoryTest extends TestCase
         self::assertNotNull($order);
         self::assertSame('265495312', $order->orderNumber);
         self::assertCount(1, $order->lines);
-        self::assertSame('0730822254878', $order->lines[0]->sku);
+        self::assertSame('00730822254878', $order->lines[0]->sku);
         self::assertSame(1, $order->lines[0]->quantity);
         self::assertNull($order->lines[0]->expectedBatch);
     }
@@ -55,6 +55,32 @@ JSON);
 
             self::assertNotNull($order);
             self::assertSame('ord-test-001', $order->orderNumber);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testNumericOrderNumberIsNotPaddedLikeGtin(): void
+    {
+        $path = $this->writeTempJson(<<<'JSON'
+{
+    "orders": {
+        "12345678": {
+            "order_number": "12345678",
+            "customer_reference": "TEST",
+            "lines": [
+                {"sku": "SKU-A", "quantity": 1, "expected_batch": null}
+            ]
+        }
+    }
+}
+JSON);
+
+        try {
+            $repository = new JsonOrderRepository($path);
+
+            self::assertNotNull($repository->findByOrderNumber(' 12345678 '));
+            self::assertNull($repository->findByOrderNumber('00000012345678'));
         } finally {
             unlink($path);
         }
@@ -151,6 +177,31 @@ JSON);
             "lines": [
                 {"sku": "SKU-A", "quantity": 1, "expected_batch": null},
                 {"sku": " sku-a ", "quantity": 1, "expected_batch": null}
+            ]
+        }
+    }
+}
+JSON);
+
+        try {
+            $this->expectException(OrderRepositoryException::class);
+
+            new JsonOrderRepository($path);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testThrowsWhenTwoGtinFormsNormalizeToSameSku(): void
+    {
+        $path = $this->writeTempJson(<<<'JSON'
+{
+    "orders": {
+        "ORD-1": {
+            "order_number": "ORD-1",
+            "lines": [
+                {"sku": "0730822254878", "quantity": 1, "expected_batch": null},
+                {"sku": "00730822254878", "quantity": 1, "expected_batch": null}
             ]
         }
     }

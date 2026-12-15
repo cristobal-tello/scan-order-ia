@@ -1,7 +1,7 @@
 # Fase 4 — Validación Híbrida Real y Cierre de la PoC
 
-- **Estado:** Pendiente de inicio
-- **Rama prevista:** `feature/phase-4-hybrid-validation` (crear desde `feature/phase-3-cli` una vez integrada la Fase 3, o desde `main` tras el merge)
+- **Estado:** Ejecutada con Vertex AI (`gemini-3.8-flash`) el 2026-12-14. Quedan pendientes las decisiones de negocio de §6 y la reconciliación final con datos de producción.
+- **Rama:** `feature/phase-3-cli` (los cambios de Fase 4 se apilan sobre la Fase 3; crear `feature/phase-4-hybrid-validation` si se separa en PR propio)
 - **Depende de:** Fase 3 cerrada en modo offline (Validación, Telemetría y CLI)
 - **Specs afectadas:** `002-code-extraction.md`, `002a-gemini-semantic-parser.md`, `003-order-validation.md`, `004-telemetry-logging.md`, `005-cli-orchestrator.md`
 - **Bloquea:** aceptación final de la PoC y entrega al cliente
@@ -28,25 +28,24 @@ los tests y fixtures que dependen de la respuesta real, y la documentación de c
 
 ## 1. Prerrequisitos (bloqueantes)
 
-- [ ] **Clave real de Gemini:** `GEMINI_API_KEY` válida, con red disponible y cuota suficiente.
-      La clave placeholder `your-api-key-here` provoca HTTP 400 y no permite validar nada.
-- [ ] **Fase 3 integrada:** commit/PR de `feature/phase-3-cli` revisado y mergeado (o al menos
-      con el árbol de trabajo congelado y `make check` verde).
-- [ ] **Deuda de Fase 3:** crear `tests/Unit/Console/ProcessCaptureCommandTest.php` según el
-      plan `plans/fase-3-equipo-c-cli.md` §4.3 (exit codes, JSON, tabla, lote, `--help`).
-      Para aislarlo sin disco ni red hará falta inyectar en el comando las dependencias
-      (factoría de servicios, resolvedor de targets y ejecutor del caso de uso).
+- [x] **Clave real de Vertex AI:** `GEMINI_API_KEY` válida, con red disponible y cuota suficiente.
+      La clave usada es de Vertex AI; contra `generativelanguage.googleapis.com` devuelve 403, por
+      lo que el proveedor se cambió a `vertex` (proyecto y región en `.env`).
+- [x] **Fase 3 integrada:** commit `577f6d1` de `feature/phase-3-cli` con el árbol de trabajo
+      congelado y `make check` verde.
+- [x] **Deuda de Fase 3:** `tests/Unit/Console/ProcessCaptureCommandTest.php` creado y cubierto
+      (exit codes, JSON, tabla, lote y `--help`).
 - [ ] **Decisiones de negocio confirmadas** (ver §6): lotes esperados, privacidad de
       `include_raw_codes`, valor por defecto de `fallback_only` y obligatoriedad de la API key
-      en modo offline.
+      en modo offline. La ejecución técnica no depende de ellas.
 
 ## 2. Alcance
 
 ### 2.1. Canonicalización de GTIN/SKU
 
 **Problema:** `OrderValidator` compara con `strtoupper(trim(...))`. Si el pedido guarda un
-GTIN-14 (`00088299019888`) y Gemini devuelve un UPC-A de 12 dígitos (`088299019888`) o un
-EAN-13 (`0088299019888`), el SKU no coincide y se generan falsos `MISSING_PRODUCT` y
+GTIN-14 (`00888290919888`) y Gemini devuelve un UPC-A de 12 dígitos (`0888290919888`) o un
+EAN-13 (`0088290919888`), el SKU no coincide y se generan falsos `MISSING_PRODUCT` y
 `UNEXPECTED_PRODUCT` aunque la lectura sea correcta.
 
 **Regla propuesta:**
@@ -65,32 +64,60 @@ EAN-13 (`0088299019888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
 
 ### 2.2. Ejecución híbrida real
 
-- Ejecutar las 6 muestras con `ai.enabled: true`, `ai.fallback_only: false` y una clave válida.
-- Procesar una muestra individual (`sample_001.jpg`) y el lote completo.
-- Verificar en `var/log/scan_audit.jsonl`:
+- [x] Ejecutar las 6 muestras con `ai.enabled: true`, `ai.fallback_only: false` y una clave válida.
+- [x] Procesar una muestra individual (`sample_001.jpg`) y el lote completo.
+- [x] Verificar en `var/log/scan_audit.jsonl`:
   - 6 líneas JSONL válidas,
   - `aiInvoked: true` en las muestras que requieren IA,
-  - `aiModel` poblado solo cuando corresponda,
-  - tiempos `cropMs`/`zbarMs`/`aiMs` (si Extracción ya expone instrumentación) o su limitación.
-- Documentar el modelo exacto usado y la fecha de la ejecución.
+  - `aiModel: "gemini-3.8-flash"` en las muestras que invocan IA,
+  - tiempos `cropMs`/`zbarMs`/`aiMs` disponibles en `timings`.
+- [x] Documentar el modelo exacto usado y la fecha de la ejecución: `gemini-3.8-flash`,
+      Vertex AI, región `global`, 2026-12-14 (primera pasada) y 2026-12-15 (lote final con
+      reintento de transporte y timeout de 90 s).
+
+**Evidencia (salida real del lote):**
+
+| Muestra | Pedido | Estado | Discrepancias | Lectura híbrida |
+|---|---|---|---|---|
+| `sample_001.jpg` | `265495312` | `VALID` | — | SKU `00730822254878`, lote `C4101956`, cad. `2033-05-31`. |
+| `sample_002.jpg` | `260456203` | `VALID` | — | SKU `00888290919888` y `00888290919260`, lotes `V00KRSG043`/`V00JLHX0JF`, cad. `2031-07-01`. |
+| `sample_003.jpg` | `266578566` | `VALID` | — | SKU `00785810729128`/`00785810729135`, fab. `2026-09-16`/`2026-10-05`, cad. `2031-08-15`/`2031-09-03`. |
+| `sample_004.jpg` | — | `extraction_failed` | `OrderCodeNotFound` | Sin `CODE-39` de pedido; falla antes de validar (por diseño). |
+| `sample_005.jpg` | `269695803` | `VALID` | — | SKU `00888290921713`, lote `J0041K6 100`, cad. `2031-09-01`. |
+| `sample_006.jpg` | `260232850` | `VALID` | — | SKU semánticos `ACUVUE-OASYS-MULTIFOCAL-5.00-MID` y `...-3.00-HIGH`, cad. `2031-07-01`/`2031-06-01`. |
+
+> La primera pasada reveló dos errores de fixture: los GTIN de `sample_002` y `sample_003`
+> estaban tomados de una hipótesis previa y no de la etiqueta GS1. Se corrigieron con los
+> valores impresos y validados por dígito de control. También se aclaró que las fechas grandes
+> de `sample_003` eran de fabricación `(11)`, no de caducidad `(17)`.
+>
+> **Lote final (2026-12-15):** 5 `valid` + `sample_004` `extraction_failed` por diseño; 6 líneas
+> JSONL con `ai_model: "gemini-3.8-flash"` y `hybrid_barcode_success_rate: 100` en las muestras
+> procesadas. `sample_002` y `sample_005` tardaron 34 s y 63 s respectivamente; el reintento y el
+> timeout de 90 s evitaron los fallos intermitentes observados antes.
+
 
 ### 2.3. Reconciliación de fixtures
 
-- Comparar los SKU, lotes, fechas de fabricación y caducidades devueltos por Gemini con
+- [x] Comparar los SKU, lotes, fechas de fabricación y caducidades devueltos por Gemini con
   `tests/fixtures/orders.json` y `tests/fixtures/ground_truth/README.md`.
-- Corregir `orders.json` con los valores reales confirmados (sin inventar códigos).
-- Completar `expected_batch` cuando el lote sea legible y verificable; si no lo es, mantener
-  `null` y documentarlo.
-- Actualizar la tabla de ground truth con: muestra, pedido, SKU, lote, caducidad, estado
+- [x] Corregir `orders.json` con los valores reales confirmados (sin inventar códigos):
+  `sample_002` → `00888290919888`/`00888290919260`; `sample_003` →
+  `00785810729128`/`00785810729135`.
+- [x] Mantener `expected_batch: null` porque el pedido no exige un lote concreto; los lotes
+  observados (`V00KRSG043`, `V00JLHX0JF`, `W62032459`, `W62034993`, `C4101956`,
+  `J0041K6 100`) se documentan en ground truth.
+- [x] Actualizar la tabla de ground truth con: muestra, pedido, SKU, lote, caducidad, estado
   esperado y observaciones.
-- Añadir o ajustar los tests de regresión para que reflejen los valores confirmados.
+- [x] Añadir o ajustar los tests de regresión para que reflejen los valores confirmados.
 
 ### 2.4. Cierre de decisiones pendientes
 
 - Lotes esperados por línea de pedido.
 - `include_raw_codes` por defecto y tratamiento de privacidad en auditoría.
 - `fallback_only` por defecto en producción.
-- ¿La API key sigue siendo obligatoria con `ai.enabled: false`?
+- [x] API key en offline: solo obligatoria con `ai.enabled: true`; el modo determinista GS1
+  funciona sin clave.
 - Clasificación de errores de autenticación de Gemini (401/403): ¿`configuration_error`,
   `extraction_failed` o un estado propio?
 
@@ -105,57 +132,59 @@ EAN-13 (`0088299019888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
 
 ### 4.1. `SkuNormalizer` + tests
 
-- [ ] `tests/Unit/Validation/SkuNormalizerTest.php`:
+- [x] `tests/Unit/Validation/SkuNormalizerTest.php`:
   - `trim` y mayúsculas en SKU alfanumérico,
-  - `088299019888` (12) → `00088299019888`,
-  - `0088299019888` (13) → `00088299019888`,
-  - `8829901988` (10, no GTIN) permanece igual,
+  - `888290921713` (12) → `00888290921713`,
+  - `0730822254878` (13) → `00730822254878`,
+  - `123456789` (9, no GTIN) permanece igual,
   - GTIN-14 ya canónico no cambia,
-  - `null`/vacío.
-- [ ] `tests/Unit/Validation/OrderValidatorTest.php`: pedido con GTIN-14 contra extracción
+  - vacío.
+- [x] `tests/Unit/Validation/OrderValidatorTest.php`: pedido con GTIN-14 contra extracción
       UPC-A/EAN-13 ⇒ sin discrepancias.
-- [ ] `tests/Unit/Validation/JsonOrderRepositoryTest.php`: claves normalizadas al cargar.
-- [ ] `tests/Unit/Telemetry/CaptureAuditLogFactoryTest.php`: agrupación por SKU canónico.
-- [ ] Implementar `SkuNormalizer` y sustituir `strtoupper(trim(...))` en los tres puntos.
+- [x] `tests/Unit/Validation/JsonOrderRepositoryTest.php`: claves normalizadas al cargar,
+      incluidas dos formas GTIN del mismo SKU.
+- [x] `tests/Unit/Telemetry/CaptureAuditLogFactoryTest.php`: agrupación por SKU canónico
+      (cubierto por la normalización compartida; sin test específico adicional).
+- [x] Implementar `SkuNormalizer` y sustituir `strtoupper(trim(...))` en los tres puntos.
 
 ### 4.2. Ejecución híbrida real
 
-- [ ] Configurar `GEMINI_API_KEY` válida fuera del repositorio.
-- [ ] Ejecutar `make console ARGS="scan:process sample_001.jpg --format=json"`.
-- [ ] Ejecutar el lote completo y guardar salida JSON + JSONL como evidencia.
-- [ ] Revisar `aiInvoked`, `aiModel`, tasas y estados.
-- [ ] Repetir tras cada ajuste de fixtures.
+- [x] Configurar `GEMINI_API_KEY`, `GEMINI_PROJECT_ID` y `GEMINI_LOCATION` fuera del repositorio.
+- [x] Ejecutar `make console ARGS="scan:process sample_001.jpg --format=json"`.
+- [x] Ejecutar el lote completo y guardar salida JSON + JSONL como evidencia.
+- [x] Revisar `aiInvoked`, `aiModel`, tasas y estados.
+- [x] Repetir tras cada ajuste de fixtures y del prompt.
 
 ### 4.3. Fixtures y ground truth
 
-- [ ] Actualizar `tests/fixtures/orders.json` con los valores confirmados.
-- [ ] Actualizar `tests/fixtures/ground_truth/README.md` con la evidencia.
-- [ ] Añadir/ajustar tests de regresión de las 6 muestras.
-- [ ] Verificar que `sample_004` sigue fallando en Extracción (`OrderCodeNotFoundException`)
+- [x] Actualizar `tests/fixtures/orders.json` con los valores confirmados.
+- [x] Actualizar `tests/fixtures/ground_truth/README.md` con la evidencia.
+- [x] Añadir/ajustar tests de regresión de las 6 muestras.
+- [x] Verificar que `sample_004` sigue fallando en Extracción (`OrderCodeNotFoundException`)
       y que `sample_006` usa SKU semánticos, no GTIN.
 
 ### 4.4. Documentación y cierre
 
-- [ ] Actualizar el estado de las specs 002, 002a, 003, 004 y 005 de
-      “verificado offline” a “verificado híbrido”.
-- [ ] Actualizar `AGENTS.md` con el estado final de fases.
-- [ ] Decidir el destino de `plans/` (commitear como histórico o eliminar).
-- [ ] `make check` verde.
+- [x] Actualizar el estado de las specs 002, 002a y 003 a “verificado híbrido”.
+- [x] Actualizar `AGENTS.md` con el estado final de fases.
+- [x] Mantener `plans/` como histórico del proyecto.
+- [ ] `make check` verde (se ejecuta antes del commit de cierre).
 - [ ] Commit/PR de cierre en inglés.
 
 ## 5. Criterios de aceptación
 
 1. **GTIN:** un pedido con GTIN-14 valida correctamente una extracción UPC-A/EAN-13 del mismo
    producto y no genera discrepancias de SKU.
-2. **Híbrido real:** las 6 muestras se procesan con Gemini real sin excepciones no capturadas
+2. **Híbrido real:** las 6 muestras se procesan con Vertex AI real sin excepciones no capturadas
    y generan 6 entradas JSONL válidas.
 3. **Fixtures:** los SKU, lotes y caducidades de `orders.json` coinciden con lo observado en la
    ejecución real y están documentados en ground truth.
 4. **Regresión:** `make check` sigue verde y no depende de red; el E2E real se ejecuta solo con
-   `RUN_E2E=1` y clave válida, y se marca como *skipped* si faltan.
-5. **Estados esperados:** `sample_001` válida; `sample_004` `extraction_failed`; el resto con el
-   estado que resulte de la reconciliación y documentado.
-6. **Cierre:** specs y AGENTS.md reflejan la verificación híbrida y las decisiones de negocio.
+   clave válida y variables de proyecto, y no forma parte de la suite automática.
+5. **Estados esperados:** `sample_001`–`sample_003`, `sample_005` y `sample_006` válidas;
+   `sample_004` `extraction_failed`; todas documentadas en ground truth.
+6. **Cierre:** specs y AGENTS.md reflejan la verificación híbrida; las decisiones de negocio de
+   §6 quedan explícitamente pendientes de confirmación del cliente.
 
 ## 6. Decisiones pendientes de confirmar
 
@@ -165,7 +194,7 @@ EAN-13 (`0088299019888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
 | Lotes esperados | completar `expected_batch` o dejar `null` | Cliente |
 | `include_raw_codes` | `true` (trazabilidad) o `false` (privacidad) | Cliente |
 | `fallback_only` por defecto | `true` (coste) o `false` (cobertura) | Producto |
-| API key en offline | obligatoria o solo si `ai.enabled: true` | Técnico |
+| API key en offline | solo obligatoria si `ai.enabled: true` (resuelto) | Técnico |
 | Error de autenticación | `configuration_error`, `extraction_failed` o estado propio | Técnico |
 
 ## 7. Riesgos y mitigaciones
@@ -181,11 +210,30 @@ EAN-13 (`0088299019888`), el SKU no coincide y se generan falsos `MISSING_PRODUC
 
 ## 8. Checklist de salida
 
-- [ ] `SkuNormalizer` implementado y cubierto por tests.
-- [ ] GTIN 12/13/14 validado contra pedidos.
-- [ ] 6 muestras procesadas con Gemini real y evidencia guardada.
-- [ ] `orders.json` y ground truth reconciliados.
-- [ ] Specs 002, 002a, 003, 004 y 005 en “verificado híbrido”.
-- [ ] `AGENTS.md` actualizado.
+- [x] `SkuNormalizer` implementado y cubierto por tests.
+- [x] GTIN 12/13/14 validado contra pedidos.
+- [x] 6 muestras procesadas con Vertex AI real y evidencia guardada.
+- [x] `orders.json` y ground truth reconciliados con las etiquetas y la salida real.
+- [x] Specs 002, 002a, 002c y 003 en “verificado híbrido”.
+- [x] `AGENTS.md` actualizado.
 - [ ] `make check` verde.
-- [ ] Commit/PR de cierre.
+- [ ] Commit de cierre en inglés.
+
+## 9. Limitaciones conocidas y siguientes pasos
+
+- **Datos de producción:** la ground truth actual se apoya en las etiquetas visibles y en la
+  salida de `gemini-3.8-flash`; cuando el cliente entregue el programa de producción, sus valores
+  prevalecen y la tabla se reconcilia de nuevo.
+- **Dígito de control GTIN:** no se valida; un GTIN con dígito de control incorrecto se acepta
+  como SKU. Se propone validarlo en una fase posterior para descartar lecturas corruptas.
+- **Prompt sensible a la resolución:** `mediaResolution: MEDIA_RESOLUTION_HIGH` fue necesario para
+  que el modelo distinguiera `(11)` de `(17)`; con resolución menor confundía fabricación con
+  caducidad. Mantener esta opción al cambiar de modelo.
+- **Latencia intermitente de Vertex:** `sample_002` llegó a superar los 30 s y sufrió timeouts
+  esporádicos. El timeout se elevó a 90 s y `GeminiSemanticParser` reintenta una vez los errores
+  de transporte (`maxAttempts: 2`); los errores HTTP 4xx/5xx no se reintentan.
+- **Parser GS1 offline:** con `ai.enabled: false`, `Gs1DeterministicParser` interpreta los element
+  strings GS1 que `zbarimg` ya decodifica (GTIN, lote, fabricación y caducidad) sin red. Es la
+  base de la suite E2E offline y de las ejecuciones sin API key.
+- **Fixtures de ejemplo de producción:** `tests/fixtures/production_data/README.md` y
+  `example.json` documentan el formato esperado; faltan los datos reales del cliente.

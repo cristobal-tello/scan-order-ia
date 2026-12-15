@@ -1,6 +1,6 @@
 # Especificación 002: Extracción Híbrida de Códigos (zbarimg + IA)
 
-- **Estado:** Implementado / Verificado en modo offline. La verificación híbrida real con Gemini se completa en la Fase 4 (ver `plans/fase-4-validacion-hibrida.md`).
+- **Estado:** Implementado / Verificado en modo offline e híbrido real con Vertex AI (Fase 4, 2026-12-14). La evidencia híbrida se documenta en `plans/fase-4-validacion-hibrida.md`.
 - **Fase:** 2
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** `ScanOrderIa\Capture\CapturedImage` (Spec 001)
@@ -23,12 +23,13 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
    - Se deduplican resultados por par `(symbology, data)`: un mismo código detectado en la pasada completa y en una banda cuenta una sola vez, conservando el `centerY` de la banda.
    - Para el recorte de `order_region` se usa `ImageCropperInterface` con Imagick.
 4. **Normalización semántica y respaldo visual mediante IA (`fallback_only`):**
-   - El comportamiento de la IA se controla mediante `ai.enabled` y `ai.fallback_only` en `config/extraction.json`:
-     - **`ai.enabled: false`** (Modo determinista / offline): Sustituye el parser de IA por `NullSemanticParser`. Si `zbarimg` no detecta productos, se lanza `NoProductsDetectedException` sin hacer llamadas de red. Pensado para tests E2E offline y ejecuciones sin API key.
-     - **`ai.enabled: true`** (por defecto): Se aplica la política de `fallback_only` descrita a continuación.
+   - El comportamiento se controla mediante `ai.enabled` y `ai.fallback_only` en `config/extraction.json`:
+     - **`ai.enabled: false`** (Modo determinista / offline): Sustituye el parser de IA por `Gs1DeterministicParser`, que interpreta los códigos crudos como GS1 element strings (`(01)`, `(10)`, `(11)`, `(17)`, `(21)`) sin hacer llamadas de red. Si `zbarimg` no detecta productos, se lanza `NoProductsDetectedException`. Pensado para tests E2E offline y ejecuciones sin API key.
+     - **`ai.enabled: true`** (por defecto): Se aplica la política de `fallback_only` descrita a continuación con `GeminiSemanticParser`.
      - **`fallback_only: false`** (Modo híbrido completo - por defecto): Envía los códigos crudos detectados junto con la imagen al proveedor de IA bajo un JSON Schema estricto para consolidar códigos (barras + QR de un mismo producto), normalizar campos y rescatar visualmente códigos o etiquetas no decodificados por `zbarimg`.
-     - **`fallback_only: true`** (Modo bajo demanda): Resuelve localmente los casos simples sin ambigüedad y llama a la IA únicamente si `zbarimg` no detecta códigos o si hay tramas complejas/ambiguas.
+     - **`fallback_only: true`** (Modo bajo demanda): Con parser de IA, resuelve localmente los casos simples (SKU = dato crudo) y llama a la IA únicamente si `zbarimg` no detecta códigos o si hay tramas complejas/ambiguas. Con parser determinista, siempre intenta enriquecer los códigos GS1 y recurre al SKU crudo si no obtiene productos.
    - **Regla de Respaldo Visual ante fallo de `zbarimg`:** Si `zbarimg` devuelve una lista vacía (`[]`) para los códigos de producto, el extractor no debe abortar de inmediato; debe invocar a la IA con la imagen para intentar leer e identificar los productos visualmente. Solo si tras ambos pasos no hay productos identificables se lanzará `NoProductsDetectedException`.
+   - **Parser GS1 determinista:** `Gs1ElementStringParser` reconoce formatos entre paréntesis (`(01)...(10)...`), concatenados con separador GS (`\x1D`) y prefijos de identificador de simbología (`]d2`, `]Q3`, etc.). Normaliza GTIN a 14 dígitos y fechas `YYMMDD` a `YYYY-MM-DD` (siglo 2000–2099, día `00` → `01`). `Gs1DeterministicParser` agrupa los códigos por GTIN y asocia EAN/UPC planos al GTIN ya detectado. Los valores no numéricos o con longitud no GTIN se descartan. Especificación detallada: `specs/002c-gs1-deterministic-parser.md`.
 5. **Campos por producto (dominio óptico):**
    - **Obligatorios:** `sku` (identificador de artículo), `rawCodes` (lista de códigos crudos asociados; puede ser vacía `[]` si fue rescatado exclusivamente por visión IA).
    - **Opcionales (`null` si no constan):**
@@ -59,12 +60,14 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
         "bands": 10
     },
     "ai": {
-        "provider": "gemini",
-        "model": "gemini-2.5-flash",
+        "provider": "vertex",
+        "model": "gemini-3.8-flash",
+        "project": "",
+        "location": "global",
         "enabled": true,
         "fallback_only": false,
         "temperature": 0.0,
-        "timeout_seconds": 30
+        "timeout_seconds": 90
     }
 }
 ```
@@ -97,7 +100,7 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
 - `public RawDecodedCode $rawOrderCode`
 - `public array $products` (`list<ExtractedProduct>`)
 - `public \DateTimeImmutable $extractedAt`
-- `public bool $aiInvoked` (`true` si se invocó al parser semántico de IA; `false` en modo determinista local)
+- `public bool $aiInvoked` (`true` solo si el parser semántico configurado es de IA y se invocó; `false` con `Gs1DeterministicParser`/`NullSemanticParser` o cuando `fallback_only: true` evita la llamada)
 
 **`ImageCropperInterface`:**
 - `public function crop(string $imagePath, BoundingBox $region): string;` (Devuelve ruta a imagen temporal recortada).
@@ -107,6 +110,7 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
 
 **`SemanticParserInterface`:**
 - `public function parseProducts(array $rawCodes, string $imagePath): array;` (Recibe `list<RawDecodedCode>` —posiblemente vacía— y la ruta a la imagen; devuelve `list<ExtractedProduct>`).
+- `public function isAiBacked(): bool;` (`true` para `GeminiSemanticParser`; `false` para los parsers deterministas, de modo que la orquestación y la telemetría distingan el modo offline).
 
 **`CodeExtractorInterface`:**
 - `public function extract(CapturedImage $image, ?\DateTimeImmutable $referenceDate = null): ExtractionResult;`
@@ -166,5 +170,5 @@ La implementación de `SemanticParserInterface` debe forzar al modelo de IA a re
 3. **Deduplicación por bandas:** Un código detectado en la pasada completa y en la banda 3 aparece una sola vez en el resultado con `centerY` correspondiente a la banda.
 4. **Códigos de producto repartidos en distintos cuadrantes:** Detecta y asocia correctamente códigos situados en cualquiera de los 4 cuadrantes.
 5. **Respaldo visual cuando `zbarimg` devuelve `[]`:** Invoca a la IA con la imagen cuando no hay lecturas de `zbarimg` y devuelve los productos rescatados; lanza `NoProductsDetectedException` si la IA tampoco detecta ninguno.
-6. **Comportamiento de `fallback_only` y `ai.enabled`:** Respeta tanto `fallback_only: false` como `fallback_only: true`; con `ai.enabled: false` no realiza llamadas de red y lanza `NoProductsDetectedException` si no hay códigos de producto deterministas.
+6. **Comportamiento de `fallback_only` y `ai.enabled`:** Respeta tanto `fallback_only: false` como `fallback_only: true`; con `ai.enabled: false` usa `Gs1DeterministicParser`, no realiza llamadas de red y lanza `NoProductsDetectedException` si no hay productos deterministas. Con parser de IA y `fallback_only: true`, no invoca al modelo cuando hay códigos de producto y `aiInvoked` queda en `false`.
 7. **Regresión sobre las 6 muestras reales:** Coincidencia con los resultados esperados de las 6 fotos de prueba. La ejecución determinista y el modo offline quedan cubiertos en la Fase 3; la reconciliación con la respuesta real de Gemini y la ground truth definitiva se completan en la Fase 4. *Nota: `sample_001`–`sample_003` son las originales; el cliente añadió `sample_004`–`sample_006` durante la Fase 3.*

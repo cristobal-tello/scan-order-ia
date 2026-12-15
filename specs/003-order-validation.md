@@ -99,11 +99,15 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 **`OrderValidatorInterface`:**
 - `public function validate(ExtractionResult $extractionResult, ?\DateTimeImmutable $referenceDate = null): ValidationReport;`
 
+**`SkuNormalizer`** (utilidad `final class`):
+- `public static function normalize(string $value): string`
+- Aplica `strtoupper(trim())`. Si el resultado es numérico y su longitud es `8`, `12`, `13` o `14`, lo rellena con ceros a la izquierda hasta `14` (GTIN-14). En cualquier otro caso, devuelve el valor normalizado sin cambios.
+
 ## 4. Manejo de Errores y Casos Borde
 - **Excepciones de dominio** bajo `ScanOrderIa\Validation\Exception`:
   - `OrderRepositoryException`: Error de lectura, permisos o JSON corrupto en el repositorio de pedidos.
 - **Normalización de claves:** La comparación de `orderNumber`, `sku` y `batch` debe ignorar espacios en blanco laterales (`trim`) y ser insensible a mayúsculas/minúsculas (`strtoupper`) para evitar falsos negativos por diferencias de formato entre códigos de barras y ERP.
-- **Canonicalización GTIN (Fase 3, paso adicional):** los SKU numéricos con longitud GTIN estándar (`8`, `12`, `13` o `14`) se normalizan a GTIN-14 con ceros a la izquierda antes de comparar. Sin esta regla, un UPC-A/EAN-13 devuelto por la IA no coincide con el GTIN-14 del pedido y produce falsos `MISSING_PRODUCT`/`UNEXPECTED_PRODUCT`. La fuente preferente para confirmar los formatos y valores reales es el programa de producción; Gemini solo cubre lo que producción no aporte.
+- **Canonicalización GTIN (Fase 3, paso adicional):** los SKU numéricos con longitud GTIN estándar (`8`, `12`, `13` o `14`) se normalizan a GTIN-14 con ceros a la izquierda antes de comparar. Sin esta regla, un UPC-A/EAN-13 devuelto por la IA no coincide con el GTIN-14 del pedido y produce falsos `MISSING_PRODUCT`/`UNEXPECTED_PRODUCT`. Esta regla se aplica solo a SKU; `orderNumber` y `batch` mantienen `strtoupper(trim(...))` para no alterar códigos internos numéricos. La fuente preferente para confirmar los formatos y valores reales es el programa de producción; Gemini solo cubre lo que producción no aporte.
 - **Múltiples discrepancias simultáneas:** El validador no debe detenerse en el primer error; debe evaluar todas las líneas y devolver la lista completa de discrepancias en un único `ValidationReport`.
 
 ### 4.1. Decisiones de interpretación (Fase 3)
@@ -127,5 +131,6 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 4. **Discrepancia de cantidad:** El pedido espera 2 unidades de SKU-A y solo se detecta 1. Devuelve `INVALID` con `QUANTITY_MISMATCH` (`expected: 2, actual: 1`).
 5. **Producto caducado:** El producto tiene `expirationDate = '2026-01-15'` y `referenceDate = '2026-12-13'`. Devuelve `INVALID` con `EXPIRED_PRODUCT` para ese SKU.
 6. **Validación integral E2E sobre las 6 muestras:** Al ejecutar el flujo completo desde las 6 imágenes de muestra (`sample_001`–`sample_006`) contra `tests/fixtures/orders.json`, los informes generados coinciden con los resultados esperados de la PoC. La ground truth se reconcilia primero con los datos del programa de producción (paso adicional de Fase 3); lo que no cubra producción se verifica en modo offline y, si depende de IA, en la Fase 4. *Nota: `sample_001`–`sample_003` son las originales; el cliente añadió `sample_004`–`sample_006` durante la Fase 3.*
+7. **Canonicalización GTIN:** un SKU EAN-13 extraído de la captura coincide con una línea GTIN-14 del pedido, y viceversa, sin generar `MISSING_PRODUCT` ni `UNEXPECTED_PRODUCT`.
 
 > **Requisito de cierre:** `tests/fixtures/orders.json` contiene los números de pedido reales de las 6 muestras. Los SKU, lotes y caducidades se confirman contra la respuesta real de Gemini en la Fase 4; hasta entonces, los valores del fixture son la hipótesis de trabajo documentada en `tests/fixtures/ground_truth/README.md`.

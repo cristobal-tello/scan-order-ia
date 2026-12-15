@@ -39,7 +39,7 @@ final class ExtractionConfigTest extends TestCase
             ],
             'ai' => [
                 'provider' => 'gemini',
-                'model' => 'gemini-2.5-flash',
+                'model' => 'gemini-3.8-flash',
                 'enabled' => true,
                 'fallback_only' => false,
                 'temperature' => 0.0,
@@ -66,7 +66,9 @@ final class ExtractionConfigTest extends TestCase
         self::assertSame(10, $config->decoderBands);
 
         self::assertSame('gemini', $config->aiProvider);
-        self::assertSame('gemini-2.5-flash', $config->aiModel);
+        self::assertSame('gemini-3.8-flash', $config->aiModel);
+        self::assertSame('', $config->aiProject);
+        self::assertSame('global', $config->aiLocation);
         self::assertTrue($config->aiEnabled);
         self::assertFalse($config->aiFallbackOnly);
         self::assertSame(0.0, $config->aiTemperature);
@@ -93,6 +95,20 @@ final class ExtractionConfigTest extends TestCase
         self::assertFalse($config->aiEnabled);
     }
 
+    public function testAiProjectAndLocationCanBeConfigured(): void
+    {
+        $data = self::validData();
+        $data['ai'] = array_merge($data['ai'], [
+            'project' => 'my-project',
+            'location' => 'us-central1',
+        ]);
+
+        $config = ExtractionConfig::fromArray($data);
+
+        self::assertSame('my-project', $config->aiProject);
+        self::assertSame('us-central1', $config->aiLocation);
+    }
+
     public function testAiEnabledMustBeBoolean(): void
     {
         $data = self::validData();
@@ -109,7 +125,9 @@ final class ExtractionConfigTest extends TestCase
         $config = ExtractionConfig::fromFile(__DIR__ . '/../../../config/extraction.json');
 
         self::assertSame('CODE-39', $config->orderBarcodeSymbology);
-        self::assertSame('gemini', $config->aiProvider);
+        self::assertSame('vertex', $config->aiProvider);
+        self::assertSame('', $config->aiProject);
+        self::assertSame('global', $config->aiLocation);
     }
 
     public function testFromFileThrowsOnMissingFile(): void

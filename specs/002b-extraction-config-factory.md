@@ -22,24 +22,30 @@ Crear las clases `ExtractionConfig` y `ExtractionFactory` que lean y validen `co
      - `decoder.binary`: string no vacío.
      - `decoder.timeout_seconds`: entero positivo.
      - `decoder.bands`: entero positivo.
-     - `ai.provider`: string no vacío.
+     - `ai.provider`: string no vacío; valores soportados `gemini` y `vertex`.
      - `ai.model`: string no vacío.
+     - `ai.project`: string opcional (por defecto `""`); obligatorio cuando `ai.provider` es `vertex`.
+     - `ai.location`: string opcional (por defecto `"global"`); usado por `vertex`.
      - `ai.fallback_only`: booleano.
      - `ai.temperature`: float en rango `[0.0, 2.0]`.
      - `ai.timeout_seconds`: entero positivo.
    - Lanza `InvalidConfigException` si el archivo no existe, no es JSON válido o algún campo no pasa validación.
 
 2. **`ExtractionFactory`:**
-   - Método estático `fromConfigFile(string $configPath, HttpClientInterface $httpClient, string $apiKey): CodeExtractor`.
+   - Método estático `fromConfigFile(string $configPath, HttpClientInterface $httpClient, string $apiKey, ?string $project = null, ?string $location = null): CodeExtractor`.
    - Internamente:
      1. Crea `ExtractionConfig` desde el archivo.
      2. Instancia `ImagickImageCropper`.
      3. Instancia `ZbarBarcodeDecoder` con `binary`, `timeoutSeconds` y `bands` del config.
-     4. Instancia `SemanticParserInterface` según `ai.provider` (actualmente solo `"gemini"` -> `GeminiSemanticParser`; cualquier otro valor lanza `InvalidConfigException`).
+     4. Instancia `SemanticParserInterface`:
+        - Con `ai.enabled: false`, `Gs1DeterministicParser` (sin red, spec 002c).
+        - Con `ai.enabled: true` y `ai.provider: "gemini"`, `GeminiSemanticParser` con el endpoint de Gemini Developer API.
+        - Con `ai.enabled: true` y `ai.provider: "vertex"`, `GeminiSemanticParser` con el endpoint de Vertex AI; requiere `project` resuelto (config o parámetro) no vacío.
+        - Cualquier otro proveedor lanza `InvalidConfigException`.
      5. Instancia `OrderCodeValidator` con `symbology`, `yearPrefixDigits` y `transitionDays` del config.
      6. Instancia `BoundingBox` con `order_region` del config.
      7. Construye y retorna `CodeExtractor` con `fallbackOnly` del config.
-   - El `HttpClientInterface` y `apiKey` se reciben por parámetro (no se leen del config ni del entorno dentro de la factory).
+   - El `HttpClientInterface`, el `apiKey`, `project` y `location` se reciben por parámetro (no se leen del config ni del entorno dentro de la factory). `project` y `location` son opcionales y, si se pasan, prevalecen sobre `ai.project` y `ai.location`.
 
 3. **Excepción de dominio:**
    - `InvalidConfigException` bajo `ScanOrderIa\Extraction\Exception`, extiende `ExtractionException`.
@@ -72,6 +78,8 @@ final class ExtractionConfig
     // AI
     public readonly string $aiProvider;
     public readonly string $aiModel;
+    public readonly string $aiProject;
+    public readonly string $aiLocation;
     public readonly bool $aiFallbackOnly;
     public readonly float $aiTemperature;
     public readonly int $aiTimeoutSeconds;
@@ -98,6 +106,8 @@ final class ExtractionFactory
         string $configPath,
         HttpClientInterface $httpClient,
         string $apiKey,
+        ?string $project = null,
+        ?string $location = null,
     ): CodeExtractor;
 }
 ```
@@ -118,6 +128,8 @@ final class ExtractionFactory
 | `decoder.bands`                         | `$decoderBands`          | `int`   | `> 0`                       |
 | `ai.provider`                           | `$aiProvider`            | `string`| No vacío                    |
 | `ai.model`                              | `$aiModel`               | `string`| No vacío                    |
+| `ai.project`                            | `$aiProject`             | `string`| Opcional; por defecto `""`  |
+| `ai.location`                           | `$aiLocation`            | `string`| Opcional; por defecto `"global"` |
 | `ai.fallback_only`                      | `$aiFallbackOnly`        | `bool`  | Booleano estricto           |
 | `ai.temperature`                        | `$aiTemperature`         | `float` | `[0.0, 2.0]`               |
 | `ai.timeout_seconds`                    | `$aiTimeoutSeconds`      | `int`   | `> 0`                       |
@@ -137,11 +149,15 @@ final class ExtractionFactory
 9. **ai.temperature fuera de rango (3.0):** Lanza `InvalidConfigException`.
 10. **ai.provider vacío:** Lanza `InvalidConfigException`.
 11. **Clave faltante (sin sección `ai`):** Lanza `InvalidConfigException`.
+12. **ai.project y ai.location opcionales:** Sin claves, `$aiProject` es `""` y `$aiLocation` es `"global"`.
+13. **ai.project y ai.location explícitos:** Se leen y exponen correctamente.
 
 ### 4.2. Tests unitarios de ExtractionFactory (`tests/Unit/Extraction/ExtractionFactoryTest.php`)
 
 1. **Factory construye CodeExtractor desde config real:** `fromConfigFile` con `config/extraction.json`, un `MockHttpClient` y un api key dummy retorna una instancia de `CodeExtractor`.
 2. **Provider desconocido:** Config con `ai.provider: "openai"` lanza `InvalidConfigException`.
+3. **Provider Vertex AI:** Config con `ai.provider: "vertex"` y `project: "test-project"` construye el `CodeExtractor` sin error.
+4. **Vertex sin proyecto:** Config con `ai.provider: "vertex"` y sin `ai.project` (ni parámetro) lanza `InvalidConfigException`.
 
 > **Nota:** Los tests de factory no necesitan ejecutar el `CodeExtractor` resultante, solo verificar que se construye sin error y es del tipo correcto. Los tests funcionales del extractor completo se abordan en la tarea 3 (e2e, fuera del alcance de esta spec).
 
@@ -150,6 +166,6 @@ final class ExtractionFactory
 1. `ExtractionConfig::fromFile()` carga y valida `config/extraction.json` sin errores.
 2. `ExtractionConfig::fromArray()` rechaza datos inválidos con `InvalidConfigException` descriptiva.
 3. `ExtractionFactory::fromConfigFile()` retorna un `CodeExtractor` funcional.
-4. Los 13 tests unitarios (11 config + 2 factory) pasan en verde.
+4. Los 19 tests unitarios (15 config + 4 factory) pasan en verde.
 5. `make check` (cs + stan + test) pasa sin errores.
 6. No se introduce ninguna dependencia nueva en `composer.json`.

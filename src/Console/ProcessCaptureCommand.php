@@ -150,7 +150,7 @@ final class ProcessCaptureCommand extends Command
             $this->writeJson($output, $outputData);
         } else {
             $table = new Table($output);
-            $table->setHeaders(['Image', 'Order', 'Status', 'Products', 'Success']);
+            $table->setHeaders(['Image', 'Order', 'Status', 'SKU', 'Batch', 'Expiry', 'Success']);
 
             $validCount = 0;
             $failedCount = 0;
@@ -164,13 +164,32 @@ final class ProcessCaptureCommand extends Command
                     $failedCount++;
                 }
 
-                $table->addRow([
-                    basename($res->capturedImage->path),
-                    $res->extractionResult?->orderNumber ?? 'N/A',
-                    $status,
-                    count($res->extractionResult?->products ?? []),
-                    $successStr,
-                ]);
+                $products = $res->extractionResult?->products ?? [];
+
+                if ($products === []) {
+                    $table->addRow([
+                        basename($res->capturedImage->path),
+                        $res->extractionResult?->orderNumber ?? 'N/A',
+                        $status,
+                        '-',
+                        '-',
+                        '-',
+                        $successStr,
+                    ]);
+                } else {
+                    foreach ($products as $i => $product) {
+                        $isFirst = $i === 0;
+                        $table->addRow([
+                            $isFirst ? basename($res->capturedImage->path) : '',
+                            $isFirst ? ($res->extractionResult?->orderNumber ?? 'N/A') : '',
+                            $isFirst ? $status : '',
+                            $product->sku,
+                            $product->batchOrSerial ?? '-',
+                            $product->expirationDate ?? '-',
+                            $isFirst ? $successStr : '',
+                        ]);
+                    }
+                }
             }
 
             $failedCount += $failedExecutions;
@@ -187,9 +206,26 @@ final class ProcessCaptureCommand extends Command
      */
     private function jsonPayloadForResult(PipelineExecutionResult $result): array
     {
+        $extraction = $result->extractionResult;
+
         return [
             'image_file' => basename($result->capturedImage->path),
-            'order_number' => $result->extractionResult?->orderNumber,
+            'order_number' => $extraction?->orderNumber,
+            'order_code' => $extraction?->rawOrderCode !== null ? [
+                'symbology' => $extraction->rawOrderCode->symbology,
+                'data' => $extraction->rawOrderCode->data,
+            ] : null,
+            'ai_invoked' => $extraction?->aiInvoked ?? false,
+            'products' => array_map(static fn ($p) => [
+                'sku' => $p->sku,
+                'batch_or_serial' => $p->batchOrSerial,
+                'manufacturing_date' => $p->manufacturingDate,
+                'expiration_date' => $p->expirationDate,
+                'raw_codes' => array_map(static fn ($c) => [
+                    'symbology' => $c->symbology,
+                    'data' => $c->data,
+                ], $p->rawCodes),
+            ], $extraction?->products ?? []),
             'is_success' => $result->isSuccess,
             'error_message' => $result->errorMessage,
             'status' => $result->validationReport?->status->value ?? 'extraction_failed',

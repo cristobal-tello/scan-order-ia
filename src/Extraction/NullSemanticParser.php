@@ -14,4 +14,9 @@ final class NullSemanticParser implements SemanticParserInterface
     {
         return [];
     }
+
+    public function isAiBacked(): bool
+    {
+        return false;
+    }
 }

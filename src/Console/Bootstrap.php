@@ -40,9 +40,13 @@ final class Bootstrap
         }
 
         $apiKey = getenv('GEMINI_API_KEY');
-        if (!is_string($apiKey) || trim($apiKey) === '') {
-            throw new \RuntimeException('GEMINI_API_KEY environment variable is missing or empty.');
-        }
+        $apiKey = is_string($apiKey) ? trim($apiKey) : '';
+
+        $projectId = getenv('GEMINI_PROJECT_ID');
+        $projectId = is_string($projectId) && trim($projectId) !== '' ? trim($projectId) : null;
+
+        $location = getenv('GEMINI_LOCATION');
+        $location = is_string($location) && trim($location) !== '' ? trim($location) : null;
 
         $devicesConfigPath = rtrim($configDir, '/') . '/devices.json';
         $extractionConfigPath = rtrim($configDir, '/') . '/extraction.json';
@@ -60,6 +64,10 @@ final class Bootstrap
         $extractionConfig = ExtractionConfig::fromFile($extractionConfigPath);
         $loggingConfig = LoggingConfig::fromFile($loggingConfigPath);
 
+        if ($extractionConfig->aiEnabled && $apiKey === '') {
+            throw new \RuntimeException('GEMINI_API_KEY environment variable is missing or empty.');
+        }
+
         if (!str_starts_with($loggingConfig->filePath, '/')) {
             $loggingConfig = $loggingConfig->withFilePath(
                 $projectRoot . '/' . ltrim($loggingConfig->filePath, '/')
@@ -73,6 +81,8 @@ final class Bootstrap
             configPath: $extractionConfigPath,
             httpClient: $httpClient,
             apiKey: $apiKey,
+            project: $projectId,
+            location: $location,
         );
 
         $orderRepository = new JsonOrderRepository($ordersConfigPath);

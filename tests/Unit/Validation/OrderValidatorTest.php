@@ -167,6 +167,22 @@ final class OrderValidatorTest extends TestCase
         self::assertSame([], $report->discrepancies);
     }
 
+    public function testNumericBatchIsNotPaddedLikeGtin(): void
+    {
+        $order = new ExpectedOrder('ORD-1', [
+            new ExpectedOrderLine('SKU-A', 1, '12345678'),
+        ]);
+
+        $extraction = $this->makeExtraction('ORD-1', [
+            $this->product('SKU-A', '00000012345678'),
+        ]);
+
+        $report = $this->validate($order, $extraction);
+
+        self::assertCount(1, $report->discrepancies);
+        self::assertSame(DiscrepancyType::BATCH_MISMATCH, $report->discrepancies[0]->type);
+    }
+
     public function testExpiredProductIsReported(): void
     {
         $order = new ExpectedOrder('ORD-1', [
@@ -266,6 +282,21 @@ final class OrderValidatorTest extends TestCase
 
         $extraction = $this->makeExtraction('ORD-1', [
             $this->product('SKU-1001'),
+        ]);
+
+        $report = $this->validate($order, $extraction);
+
+        self::assertSame([], $report->discrepancies);
+    }
+
+    public function testGtinComparisonNormalizesEan13AndGtin14(): void
+    {
+        $order = new ExpectedOrder('ORD-1', [
+            new ExpectedOrderLine('0730822254878', 1),
+        ]);
+
+        $extraction = $this->makeExtraction('ORD-1', [
+            $this->product('00730822254878'),
         ]);
 
         $report = $this->validate($order, $extraction);
