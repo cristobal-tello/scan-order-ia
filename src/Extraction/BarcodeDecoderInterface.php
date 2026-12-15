@@ -7,8 +7,8 @@ namespace ScanOrderIa\Extraction;
 interface BarcodeDecoderInterface
 {
     /**
-     * Decodes all barcodes/QR codes in the given image.
-     * Executes a full-image pass plus horizontal band passes, deduplicating by (symbology, data).
+     * Decodes all 1D barcodes and/or 2D Data Matrix codes in the given image.
+     * Implementations may run several passes and must deduplicate by (symbology, data).
      *
      * @return list<RawDecodedCode>
      */

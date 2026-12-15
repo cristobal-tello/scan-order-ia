@@ -29,7 +29,7 @@ final class ExtractionFactoryTest extends TestCase
         $data = [
             'order_region' => ['x' => 0.40, 'y' => 0.0, 'width' => 0.60, 'height' => 0.50],
             'order_barcode' => ['symbology' => 'CODE-39', 'year_prefix_digits' => 2, 'transition_days_into_new_year' => 30],
-            'decoder' => ['binary' => 'zbarimg', 'timeout_seconds' => 10, 'bands' => 10],
+            'decoder' => ['binary' => 'zbarimg', 'timeout_seconds' => 10, 'bands' => 10, 'data_matrix_binary' => 'dmtxread', 'data_matrix_timeout_seconds' => 30, 'data_matrix_scan_gap' => 64],
             'ai' => [
                 'provider' => 'openai',
                 'model' => 'gpt-4',
@@ -65,7 +65,7 @@ final class ExtractionFactoryTest extends TestCase
         return [
             'order_region' => ['x' => 0.40, 'y' => 0.0, 'width' => 0.60, 'height' => 0.50],
             'order_barcode' => ['symbology' => 'CODE-39', 'year_prefix_digits' => 2, 'transition_days_into_new_year' => 30],
-            'decoder' => ['binary' => 'zbarimg', 'timeout_seconds' => 10, 'bands' => 10],
+            'decoder' => ['binary' => 'zbarimg', 'timeout_seconds' => 10, 'bands' => 10, 'data_matrix_binary' => 'dmtxread', 'data_matrix_timeout_seconds' => 30, 'data_matrix_scan_gap' => 64],
             'ai' => [
                 'provider' => 'vertex',
                 'model' => 'gemini-3.8-flash',

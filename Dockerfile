@@ -3,6 +3,7 @@ FROM php:8.1-cli-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libmagickwand-dev \
         zbar-tools \
+        dmtx-utils \
         unzip \
         git \
     && pecl install imagick \

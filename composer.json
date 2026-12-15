@@ -1,6 +1,6 @@
 {
     "name": "poc/scan-order-ia",
-    "description": "PoC: Validación de pedidos mediante escaneo de códigos de barras y QR con IA",
+    "description": "PoC: Validación de pedidos mediante escaneo de códigos de barras 1D y 2D (Data Matrix) con IA",
     "type": "project",
     "license": "proprietary",
     "require": {

@@ -16,6 +16,7 @@ final class CodeExtractor implements CodeExtractorInterface
         private readonly OrderCodeValidator $orderValidator,
         private readonly BoundingBox $orderRegion,
         private readonly bool $fallbackOnly = false,
+        private readonly ?BarcodeDecoderInterface $orderDecoder = null,
     ) {
     }
 
@@ -28,7 +29,7 @@ final class CodeExtractor implements CodeExtractorInterface
             $orderCrop = $this->cropper->crop($image->path, $this->orderRegion);
             $tempFiles[] = $orderCrop;
 
-            $orderRegionCodes = $this->decoder->decode($orderCrop);
+            $orderRegionCodes = ($this->orderDecoder ?? $this->decoder)->decode($orderCrop);
             $orderCode = $this->orderValidator->findOrderCode($orderRegionCodes, $referenceDate);
 
             // 2. Decode full image for all codes

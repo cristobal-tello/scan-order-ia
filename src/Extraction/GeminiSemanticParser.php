@@ -125,14 +125,15 @@ final class GeminiSemanticParser implements SemanticParserInterface
 
         $prompt = sprintf(
             'Analyze the provided image of optical products (contact lenses, care solutions, lens cases, etc.). ' .
-            'The raw decoded barcodes and QR codes detected by deterministic decoder are: %s. ' .
-            'Consolidate matching barcodes/QR codes belonging to the same product, normalize manufacturing and expiration dates to ISO-8601 (YYYY-MM-DD), extract SKU, batch or serial numbers, and any extra optical attributes (such as power, base curve, diameter, volume, pack size). ' .
+            'The raw decoded barcodes and 2D codes detected by the deterministic decoder are: %s. ' .
+            'Consolidate matching barcodes/2D codes belonging to the same product, normalize manufacturing and expiration dates to ISO-8601 (YYYY-MM-DD), extract SKU, batch or serial numbers, and any extra optical attributes (such as power, base curve, diameter, volume, pack size). ' .
             'Read GS1 element strings exactly as printed. The date next to a factory/manufacturing symbol with (11) is the manufacturing date; (17) is the expiration date. Never use the large human-readable date next to a factory symbol as the expiration date. Do not estimate or add a shelf life: if (11) or (17) is not legible, set manufacturing_date or expiration_date to null instead of guessing. ' .
-            'If a GS1 (01) GTIN is visible, use it as the SKU (padded to GTIN-14 if needed) instead of the human-readable EAN/UPC number. Transcribe its digits one by one, keeping all leading zeros, and do not add, remove or reorder digits. ' .
-            'If a GS1 (17) expiration date or (10) batch is visible, use those values. ' .
-            'If a product has no readable product barcode but the image shows a prescription or invoice line, construct the SKU from the product family and the key optical attributes using uppercase words separated by hyphens, for example "ACUVUE-OASYS-MULTIFOCAL-5.00-MID" for Acuvue Oasys Multifocal, power +5.00, add MID. ' .
-            'Include the power, addition, base curve, diameter and pack size in extra_attributes. ' .
-            'If raw codes list is empty, perform visual fallback extraction of products directly from the image.',
+            'The product codes on the boxes are Data Matrix (2D), although the customer calls them QR. ' .
+            'If a GS1 (01) GTIN is visible in a barcode or Data Matrix code, use it as the SKU (padded to GTIN-14 if needed) instead of the human-readable EAN/UPC number. Transcribe its digits one by one, keeping all leading zeros, and do not add, remove or reorder digits. ' .
+            'If a GS1 (17) expiration date or (10) batch is visible in a barcode or Data Matrix code, use those values. ' .
+            'Only extract product information from barcodes and 2D Data Matrix codes. Do not read printed text, prescriptions, invoices, or any other non-barcode content. ' .
+            'If no product barcodes or Data Matrix codes are detected, return an empty products array. ' .
+            'Include the power, addition, base curve, diameter and pack size in extra_attributes when available from the decoded codes.',
             json_encode($rawCodesArray, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
         );
 

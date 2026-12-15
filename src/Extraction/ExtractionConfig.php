@@ -20,6 +20,9 @@ final class ExtractionConfig
     public readonly string $decoderBinary;
     public readonly int $decoderTimeoutSeconds;
     public readonly int $decoderBands;
+    public readonly string $decoderDataMatrixBinary;
+    public readonly int $decoderDataMatrixTimeoutSeconds;
+    public readonly int $decoderDataMatrixScanGap;
 
     public readonly string $aiProvider;
     public readonly string $aiModel;
@@ -47,6 +50,9 @@ final class ExtractionConfig
         $this->decoderBinary = $this->nonEmptyString($data, 'decoder.binary');
         $this->decoderTimeoutSeconds = $this->positiveInt($data, 'decoder.timeout_seconds');
         $this->decoderBands = $this->positiveInt($data, 'decoder.bands');
+        $this->decoderDataMatrixBinary = $this->nonEmptyString($data, 'decoder.data_matrix_binary');
+        $this->decoderDataMatrixTimeoutSeconds = $this->positiveInt($data, 'decoder.data_matrix_timeout_seconds');
+        $this->decoderDataMatrixScanGap = $this->positiveInt($data, 'decoder.data_matrix_scan_gap');
 
         $this->aiProvider = $this->nonEmptyString($data, 'ai.provider');
         $this->aiModel = $this->nonEmptyString($data, 'ai.model');

@@ -72,8 +72,8 @@ final class Gs1ElementStringParser
 
     private static function stripSymbologyPrefix(string $data): string
     {
-        // GS1 symbology identifiers: ]d2 (GS1-128), ]Q3 (GS1 QR), ]C1 (GS1-128 alt),
-        // ]e0 (GS1 DataBar), ]J1 (GS1 DotCode)
+        // GS1 symbology identifiers: ]d2 (GS1 Data Matrix), ]Q3 (GS1 QR), ]C1 (GS1-128),
+        // ]e0 (GS1 EAN/UPC), ]J1 (GS1 DataBar)
         if (preg_match('/^\][A-Za-z]\d/', $data) === 1) {
             return substr($data, 3);
         }

@@ -74,7 +74,7 @@ final class CodeExtractorTest extends TestCase
     public function testOrderCodeExcludedFromProducts(): void
     {
         $orderCode = new RawDecodedCode('CODE-39', '2600042', 0);
-        $productCode = new RawDecodedCode('QR-Code', 'PROD-DATA', 200);
+        $productCode = new RawDecodedCode('DataMatrix', 'PROD-DATA', 200);
 
         $cropper = $this->createMock(ImageCropperInterface::class);
         $cropper->method('crop')->willReturn($this->tempImage);
@@ -251,7 +251,7 @@ final class CodeExtractorTest extends TestCase
         self::assertSame('8001234567890', $result->products[0]->sku);
     }
 
-    public function testFallbackOnlyCallsSemanticParserWhenNoProductCodes(): void
+    public function testFallbackOnlyCallsAiParserWhenNoProductCodes(): void
     {
         $orderCode = new RawDecodedCode('CODE-39', '2600042', 0);
 
@@ -269,7 +269,7 @@ final class CodeExtractorTest extends TestCase
         $parser->expects(self::once())
             ->method('parseProducts')
             ->with([], $this->tempImage)
-            ->willReturn([new ExtractedProduct(sku: 'VISUAL-SKU', rawCodes: [])]);
+            ->willReturn([new ExtractedProduct(sku: '00888290919888', rawCodes: [])]);
 
         $extractor = new CodeExtractor(
             cropper: $cropper,
@@ -284,7 +284,7 @@ final class CodeExtractorTest extends TestCase
         $result = $extractor->extract($image, new \DateTimeImmutable('2026-06-15'));
 
         self::assertCount(1, $result->products);
-        self::assertSame('VISUAL-SKU', $result->products[0]->sku);
+        self::assertSame('00888290919888', $result->products[0]->sku);
     }
 
     public function testThrowsNoProductsWhenBothDecoderAndParserReturnEmpty(): void
@@ -324,7 +324,7 @@ final class CodeExtractorTest extends TestCase
 
         $decoder = $this->createMock(BarcodeDecoderInterface::class);
         $decoder->method('decode')->willReturn([
-            new RawDecodedCode('QR-Code', 'some-qr-data', 0),
+            new RawDecodedCode('DataMatrix', 'some-2d-data', 0),
         ]);
 
         $parser = $this->createMock(SemanticParserInterface::class);
@@ -341,5 +341,43 @@ final class CodeExtractorTest extends TestCase
 
         $this->expectException(OrderCodeNotFoundException::class);
         $extractor->extract($image, new \DateTimeImmutable('2026-06-15'));
+    }
+
+    public function testUsesDedicatedOrderDecoderForOrderRegion(): void
+    {
+        $orderCode = new RawDecodedCode('CODE-39', '2600042', 0);
+        $productCode = new RawDecodedCode('DataMatrix', 'IN000792', 120);
+
+        $cropper = $this->createMock(ImageCropperInterface::class);
+        $cropper->method('crop')->willReturn($this->tempImage);
+
+        $orderDecoder = $this->createMock(BarcodeDecoderInterface::class);
+        $orderDecoder->expects(self::once())
+            ->method('decode')
+            ->willReturn([$orderCode]);
+
+        $decoder = $this->createMock(BarcodeDecoderInterface::class);
+        $decoder->expects(self::once())
+            ->method('decode')
+            ->willReturn([$orderCode, $productCode]);
+
+        $parser = $this->createMock(SemanticParserInterface::class);
+        $parser->method('parseProducts')
+            ->willReturn([new ExtractedProduct(sku: 'IN000792', rawCodes: [$productCode])]);
+
+        $extractor = new CodeExtractor(
+            cropper: $cropper,
+            decoder: $decoder,
+            semanticParser: $parser,
+            orderValidator: new OrderCodeValidator(),
+            orderRegion: new BoundingBox(0.40, 0.0, 0.60, 0.50),
+            orderDecoder: $orderDecoder,
+        );
+
+        $image = new CapturedImage($this->tempImage, 'test', 'image/jpeg', new \DateTimeImmutable());
+        $result = $extractor->extract($image, new \DateTimeImmutable('2026-06-15'));
+
+        self::assertSame('2600042', $result->orderNumber);
+        self::assertSame('IN000792', $result->products[0]->sku);
     }
 }

@@ -23,11 +23,20 @@ final class ExtractionFactory
 
         $cropper = new ImagickImageCropper();
 
-        $decoder = new ZbarBarcodeDecoder(
+        $linearDecoder = new ZbarBarcodeDecoder(
             binary: $config->decoderBinary,
             timeoutSeconds: $config->decoderTimeoutSeconds,
             bands: $config->decoderBands,
         );
+
+        $decoder = new CompositeBarcodeDecoder([
+            $linearDecoder,
+            new DmtxBarcodeDecoder(
+                binary: $config->decoderDataMatrixBinary,
+                timeoutSeconds: $config->decoderDataMatrixTimeoutSeconds,
+                scanGapPixels: $config->decoderDataMatrixScanGap,
+            ),
+        ]);
 
         $semanticParser = self::createSemanticParser($config, $httpClient, $apiKey, $resolvedProject, $resolvedLocation);
 
@@ -51,6 +60,7 @@ final class ExtractionFactory
             orderValidator: $orderValidator,
             orderRegion: $orderRegion,
             fallbackOnly: $config->aiFallbackOnly,
+            orderDecoder: $linearDecoder,
         );
     }
 

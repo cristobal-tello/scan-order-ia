@@ -14,7 +14,7 @@ final class ExtractionConfigTest extends TestCase
      * @return array{
      *     order_region: array{x: float, y: float, width: float, height: float},
      *     order_barcode: array{symbology: string, year_prefix_digits: int, transition_days_into_new_year: int},
-     *     decoder: array{binary: string, timeout_seconds: int, bands: int},
+     *     decoder: array{binary: string, timeout_seconds: int, bands: int, data_matrix_binary: string, data_matrix_timeout_seconds: int, data_matrix_scan_gap: int},
      *     ai: array{provider: string, model: string, enabled: bool, fallback_only: bool, temperature: float, timeout_seconds: int}
      * }
      */
@@ -36,6 +36,9 @@ final class ExtractionConfigTest extends TestCase
                 'binary' => 'zbarimg',
                 'timeout_seconds' => 10,
                 'bands' => 10,
+                'data_matrix_binary' => 'dmtxread',
+                'data_matrix_timeout_seconds' => 30,
+                'data_matrix_scan_gap' => 64,
             ],
             'ai' => [
                 'provider' => 'gemini',
@@ -64,6 +67,9 @@ final class ExtractionConfigTest extends TestCase
         self::assertSame('zbarimg', $config->decoderBinary);
         self::assertSame(10, $config->decoderTimeoutSeconds);
         self::assertSame(10, $config->decoderBands);
+        self::assertSame('dmtxread', $config->decoderDataMatrixBinary);
+        self::assertSame(30, $config->decoderDataMatrixTimeoutSeconds);
+        self::assertSame(64, $config->decoderDataMatrixScanGap);
 
         self::assertSame('gemini', $config->aiProvider);
         self::assertSame('gemini-3.8-flash', $config->aiModel);
@@ -194,6 +200,28 @@ final class ExtractionConfigTest extends TestCase
 
         $this->expectException(InvalidConfigException::class);
         $this->expectExceptionMessage('decoder.binary');
+
+        ExtractionConfig::fromArray($data);
+    }
+
+    public function testDecoderDataMatrixBinaryEmpty(): void
+    {
+        $data = self::validData();
+        $data['decoder'] = array_merge($data['decoder'], ['data_matrix_binary' => '']);
+
+        $this->expectException(InvalidConfigException::class);
+        $this->expectExceptionMessage('decoder.data_matrix_binary');
+
+        ExtractionConfig::fromArray($data);
+    }
+
+    public function testDecoderDataMatrixScanGapZero(): void
+    {
+        $data = self::validData();
+        $data['decoder'] = array_merge($data['decoder'], ['data_matrix_scan_gap' => 0]);
+
+        $this->expectException(InvalidConfigException::class);
+        $this->expectExceptionMessage('decoder.data_matrix_scan_gap');
 
         ExtractionConfig::fromArray($data);
     }

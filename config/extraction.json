@@ -13,7 +13,10 @@
     "decoder": {
         "binary": "zbarimg",
         "timeout_seconds": 10,
-        "bands": 10
+        "bands": 10,
+        "data_matrix_binary": "dmtxread",
+        "data_matrix_timeout_seconds": 45,
+        "data_matrix_scan_gap": 64
     },
     "ai": {
         "provider": "vertex",

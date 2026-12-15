@@ -80,11 +80,11 @@ final class OrderCodeValidatorTest extends TestCase
         $this->validator->findOrderCode($codes, $ref);
     }
 
-    public function testRejectsQrCode(): void
+    public function testRejectsDataMatrixCode(): void
     {
         $ref = new \DateTimeImmutable('2026-06-15');
         $codes = [
-            new RawDecodedCode('QR-Code', '2612345', 0),
+            new RawDecodedCode('DataMatrix', '2612345', 0),
         ];
 
         $this->expectException(OrderCodeNotFoundException::class);

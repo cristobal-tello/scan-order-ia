@@ -35,7 +35,7 @@ final class GeminiSemanticParserTest extends TestCase
     {
         $rawCodes = [
             new RawDecodedCode('CODE-128', 'CODE1', 100),
-            new RawDecodedCode('QR-Code', 'CODE2', 200),
+            new RawDecodedCode('DataMatrix', 'CODE2', 200),
             new RawDecodedCode('CODE-39', 'CODE3', 300),
         ];
 
@@ -118,7 +118,7 @@ final class GeminiSemanticParserTest extends TestCase
         self::assertSame('CODE2', $products[0]->rawCodes[1]->data);
     }
 
-    public function testParseProductsVisualFallbackWithEmptyRawCodes(): void
+    public function testParseProductsReturnsEmptyWhenNoRawCodes(): void
     {
         $geminiResponseJson = json_encode([
             'candidates' => [
@@ -127,16 +127,7 @@ final class GeminiSemanticParserTest extends TestCase
                         'parts' => [
                             [
                                 'text' => json_encode([
-                                    'products' => [
-                                        [
-                                            'sku' => 'VISUAL-SKU',
-                                            'batch_or_serial' => 'VISUAL-LOT',
-                                            'manufacturing_date' => '2026-02-01',
-                                            'expiration_date' => '2028-02-01',
-                                            'matched_raw_values' => [],
-                                            'extra_attributes' => [],
-                                        ],
-                                    ],
+                                    'products' => [],
                                 ]),
                             ],
                         ],
@@ -152,9 +143,7 @@ final class GeminiSemanticParserTest extends TestCase
         $parser = new GeminiSemanticParser($httpClient, 'fake-api-key');
         $products = $parser->parseProducts([], $this->tempImage);
 
-        self::assertCount(1, $products);
-        self::assertSame('VISUAL-SKU', $products[0]->sku);
-        self::assertEmpty($products[0]->rawCodes);
+        self::assertCount(0, $products);
     }
 
     public function testThrowsExceptionOnTimeout(): void
