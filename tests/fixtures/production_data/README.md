@@ -2,7 +2,7 @@
 
 Snapshots anonimizados de lo que el programa en producción lee e interpreta para
 cada una de las 9 muestras. Se usan como ground truth de regresión, sin red y sin
-depender de Gemini.
+depender de servicios externos.
 
 ## Ficheros
 
@@ -16,8 +16,7 @@ sample_009.json
 ```
 
 Cada fichero contiene el payload literal de cada código y los campos que
-producción interpreta. El esquema es el descrito en
-`plans/fase-3-equipo-a-validacion.md` §10.1.
+producción interpreta.
 
 Hay un ejemplo completo y genérico en `example.json`; no corresponde a ninguna
 muestra real y sirve como plantilla para el cliente.
@@ -53,7 +52,7 @@ Cada fichero debe incluir:
 
 - `tests/fixtures/orders.json` se reconcilia con estos datos.
 - `tests/fixtures/ground_truth/README.md` documenta el mapeo y las diferencias
-  entre producción, pipeline determinista y Gemini.
+  entre producción y pipeline determinista.
 - Los tests de validación consumen estos fixtures y no hacen llamadas de red.
 
 ## Política de snapshot
