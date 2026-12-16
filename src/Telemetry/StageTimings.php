@@ -10,7 +10,6 @@ final class StageTimings
         public readonly float $captureMs,
         public readonly float $cropMs,
         public readonly float $zbarMs,
-        public readonly float $aiMs,
         public readonly float $validationMs,
         public readonly float $totalMs,
         public readonly float $extractionMs = 0.0,
@@ -27,7 +26,6 @@ final class StageTimings
             'extraction_ms' => $this->extractionMs,
             'crop_ms' => $this->cropMs,
             'zbar_ms' => $this->zbarMs,
-            'ai_ms' => $this->aiMs,
             'validation_ms' => $this->validationMs,
             'total_ms' => $this->totalMs,
         ];

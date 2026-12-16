@@ -286,7 +286,6 @@ final class ProcessCaptureCommand extends Command
             captureMs: $captureMs,
             cropMs: 0.0,
             zbarMs: 0.0,
-            aiMs: 0.0,
             validationMs: $validationMs,
             totalMs: $totalMs,
             extractionMs: $extractionMs,
