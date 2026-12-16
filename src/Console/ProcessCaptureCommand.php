@@ -54,6 +54,11 @@ final class ProcessCaptureCommand extends Command
 
         try {
             if ($imageSource !== null) {
+                if ($codeExtractor === null || $orderValidator === null || $auditLogger === null) {
+                    throw new \InvalidArgumentException(
+                        'When injecting dependencies, all four services must be provided: imageSource, codeExtractor, orderValidator, auditLogger.'
+                    );
+                }
                 $this->imageSource = $imageSource;
                 $this->codeExtractor = $codeExtractor;
                 $this->orderValidator = $orderValidator;
@@ -94,7 +99,7 @@ final class ProcessCaptureCommand extends Command
         }
 
         if ($this->configurationErrorMessage !== null) {
-            $message = sprintf('Configuration/API key error: %s', $this->configurationErrorMessage);
+            $message = sprintf('Configuration error: %s', $this->configurationErrorMessage);
             $this->writeError($output, $message);
 
             if ($format === 'json') {
@@ -406,6 +411,8 @@ final class ProcessCaptureCommand extends Command
         return [
             'image_file' => $imageFile,
             'order_number' => null,
+            'order_code' => null,
+            'products' => [],
             'is_success' => false,
             'error_message' => $message,
             'status' => $status,
