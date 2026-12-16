@@ -122,6 +122,26 @@ final class OrderValidator implements OrderValidatorInterface
                 ),
                 context: ['detected' => count($units)],
             );
+
+            foreach ($units as $unit) {
+                if ($this->isExpired($unit, $referenceDay)) {
+                    $discrepancies[] = new ValidationDiscrepancy(
+                        type: DiscrepancyType::EXPIRED_PRODUCT,
+                        sku: $sku,
+                        message: sprintf(
+                            'Product "%s" expired on %s (reference date %s).',
+                            $sku,
+                            (string) $unit->expirationDate,
+                            $referenceDay
+                        ),
+                        context: [
+                            'expiration_date' => (string) $unit->expirationDate,
+                            'reference_date' => $referenceDay,
+                        ],
+                    );
+                    break;
+                }
+            }
         }
 
         return new ValidationReport(
@@ -155,21 +175,14 @@ final class OrderValidator implements OrderValidatorInterface
         string $referenceDay,
     ): int {
         $matched = 0;
-        $remaining = $line->quantity;
 
         foreach ($units as $unit) {
-            if ($remaining <= 0) {
-                break;
-            }
-
             if ($this->batchMatches($line, $unit) && !$this->isExpired($unit, $referenceDay)) {
                 $matched++;
             }
-
-            $remaining--;
         }
 
-        return $matched;
+        return min($matched, $line->quantity);
     }
 
     /**

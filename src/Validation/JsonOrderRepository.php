@@ -165,6 +165,17 @@ final class JsonOrderRepository implements OrderRepositoryInterface
             return null;
         }
 
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $trimmed);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $trimmed) {
+            throw new OrderRepositoryException(sprintf(
+                'Order "%s" line "%s" field "%s" must be YYYY-MM-DD or null, got "%s".',
+                $orderNumber,
+                $sku,
+                $field,
+                $trimmed
+            ));
+        }
+
         return $trimmed;
     }
 

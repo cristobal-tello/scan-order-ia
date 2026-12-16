@@ -15,7 +15,7 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
    - El motor de validación no debe acoplarse a una base de datos concreta ni a un ERP específico.
    - En esta Prueba de Concepto (PoC), la implementación será `JsonOrderRepository`, que lee los pedidos de prueba desde un archivo estructurado (`tests/fixtures/orders.json`), dejando preparada la interfaz para conectarse en el futuro a la API o base de datos del sistema de inventario del cliente.
 2. **Interpretación de códigos crudos de producto:**
-   - Antes de validar, `OrderValidator` ejecuta `Gs1DeterministicParser::parseProducts($extractionResult->productCodes, '')`.
+   - Antes de validar, `OrderValidator` ejecuta `Gs1DeterministicParser::parseProducts($extractionResult->productCodes)`.
    - Si el parser devuelve productos, se usan como `extractedProducts`.
    - Si el parser devuelve `[]`, se construye un `ExtractedProduct` por cada código crudo usando `data` como `sku` y `[$code]` como `rawCodes`.
    - Esta interpretación es siempre determinista y no realiza llamadas de red.
