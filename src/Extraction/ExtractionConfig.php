@@ -17,21 +17,7 @@ final class ExtractionConfig
     public readonly int $yearPrefixDigits;
     public readonly int $transitionDays;
 
-    public readonly string $decoderBinary;
     public readonly int $decoderTimeoutSeconds;
-    public readonly int $decoderBands;
-    public readonly string $decoderDataMatrixBinary;
-    public readonly int $decoderDataMatrixTimeoutSeconds;
-    public readonly int $decoderDataMatrixScanGap;
-
-    public readonly string $aiProvider;
-    public readonly string $aiModel;
-    public readonly string $aiProject;
-    public readonly string $aiLocation;
-    public readonly bool $aiEnabled;
-    public readonly bool $aiFallbackOnly;
-    public readonly float $aiTemperature;
-    public readonly int $aiTimeoutSeconds;
 
     /**
      * @param array<string, mixed> $data
@@ -47,21 +33,7 @@ final class ExtractionConfig
         $this->yearPrefixDigits = $this->positiveInt($data, 'order_barcode.year_prefix_digits');
         $this->transitionDays = $this->nonNegativeInt($data, 'order_barcode.transition_days_into_new_year');
 
-        $this->decoderBinary = $this->nonEmptyString($data, 'decoder.binary');
         $this->decoderTimeoutSeconds = $this->positiveInt($data, 'decoder.timeout_seconds');
-        $this->decoderBands = $this->positiveInt($data, 'decoder.bands');
-        $this->decoderDataMatrixBinary = $this->nonEmptyString($data, 'decoder.data_matrix_binary');
-        $this->decoderDataMatrixTimeoutSeconds = $this->positiveInt($data, 'decoder.data_matrix_timeout_seconds');
-        $this->decoderDataMatrixScanGap = $this->positiveInt($data, 'decoder.data_matrix_scan_gap');
-
-        $this->aiProvider = $this->nonEmptyString($data, 'ai.provider');
-        $this->aiModel = $this->nonEmptyString($data, 'ai.model');
-        $this->aiProject = $this->optionalString($data, 'ai.project', '');
-        $this->aiLocation = $this->optionalString($data, 'ai.location', 'global');
-        $this->aiEnabled = $this->optionalBool($data, 'ai.enabled', true);
-        $this->aiFallbackOnly = $this->strictBool($data, 'ai.fallback_only');
-        $this->aiTemperature = $this->floatInRange($data, 'ai.temperature', 0.0, 2.0);
-        $this->aiTimeoutSeconds = $this->positiveInt($data, 'ai.timeout_seconds');
     }
 
     public static function fromFile(string $path): self
@@ -147,32 +119,6 @@ final class ExtractionConfig
     /**
      * @param array<string, mixed> $data
      */
-    private function optionalString(array $data, string $dotPath, string $default): string
-    {
-        $keys = explode('.', $dotPath);
-        $current = $data;
-
-        foreach ($keys as $key) {
-            if (!is_array($current) || !array_key_exists($key, $current)) {
-                return $default;
-            }
-            $current = $current[$key];
-        }
-
-        if ($current === null) {
-            return $default;
-        }
-
-        if (!is_string($current)) {
-            throw new InvalidConfigException(sprintf('Config key "%s" must be a string, got %s.', $dotPath, get_debug_type($current)));
-        }
-
-        return trim($current);
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     */
     private function positiveInt(array $data, string $dotPath): int
     {
         $value = $this->resolve($data, $dotPath);
@@ -198,39 +144,4 @@ final class ExtractionConfig
         return $value;
     }
 
-    /**
-     * @param array<string, mixed> $data
-     */
-    private function strictBool(array $data, string $dotPath): bool
-    {
-        $value = $this->resolve($data, $dotPath);
-
-        if (!is_bool($value)) {
-            throw new InvalidConfigException(sprintf('Config key "%s" must be a boolean, got %s.', $dotPath, get_debug_type($value)));
-        }
-
-        return $value;
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     */
-    private function optionalBool(array $data, string $dotPath, bool $default): bool
-    {
-        $keys = explode('.', $dotPath);
-        $current = $data;
-
-        foreach ($keys as $key) {
-            if (!is_array($current) || !array_key_exists($key, $current)) {
-                return $default;
-            }
-            $current = $current[$key];
-        }
-
-        if (!is_bool($current)) {
-            throw new InvalidConfigException(sprintf('Config key "%s" must be a boolean, got %s.', $dotPath, get_debug_type($current)));
-        }
-
-        return $current;
-    }
 }

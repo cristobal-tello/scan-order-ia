@@ -60,7 +60,7 @@
                 {
                     "sku": "00888290921713",
                     "quantity": 1,
-                    "expected_batch": "J0041K61Q080147339",
+                    "expected_batch": "J0041K61Q0",
                     "expected_expiration_date": "2031-09-01",
                     "expected_manufacturing_date": "2026-09-01"
                 }
@@ -73,14 +73,14 @@
                 {
                     "sku": "00888290753383",
                     "quantity": 1,
-                    "expected_batch": "B01B8TV2P180147339",
+                    "expected_batch": "B01B8TV2P1",
                     "expected_expiration_date": "2031-06-01",
                     "expected_manufacturing_date": "2026-06-30"
                 },
                 {
                     "sku": "00888290752850",
                     "quantity": 1,
-                    "expected_batch": "B01B9Z01N380147339",
+                    "expected_batch": "B01B9Z01N3",
                     "expected_expiration_date": "2031-07-01",
                     "expected_manufacturing_date": "2026-07-01"
                 }

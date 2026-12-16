@@ -11,21 +11,6 @@
         "transition_days_into_new_year": 30
     },
     "decoder": {
-        "binary": "zbarimg",
-        "timeout_seconds": 10,
-        "bands": 10,
-        "data_matrix_binary": "dmtxread",
-        "data_matrix_timeout_seconds": 45,
-        "data_matrix_scan_gap": 64
-    },
-    "ai": {
-        "provider": "vertex",
-        "model": "gemini-3.8-flash",
-        "project": "",
-        "location": "global",
-        "enabled": true,
-        "fallback_only": false,
-        "temperature": 0.0,
-        "timeout_seconds": 90
+        "timeout_seconds": 30
     }
 }
