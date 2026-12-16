@@ -83,6 +83,7 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
 - `public ?int $imageWidth = null`
 - `public ?int $imageHeight = null`
 - `public ?string $imageMimeType = null`
+- `public ?string $errorMessage = null` (motivo del fallo cuando `overallStatus === 'extraction_failed'`; `null` en capturas exitosas)
 - `toArray(bool $includeRawCodes = true): array<string, mixed>`
 
 **`MetricsCalculator`** (servicio puro, sin dependencias de otros módulos):

@@ -65,6 +65,7 @@ final class CaptureAuditLogFactory
             imageWidth: $imageSize !== false ? $imageSize[0] : null,
             imageHeight: $imageSize !== false ? $imageSize[1] : null,
             imageMimeType: $image->mimeType,
+            errorMessage: $errorMessage,
         );
     }
 

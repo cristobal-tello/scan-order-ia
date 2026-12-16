@@ -28,6 +28,7 @@ final class CaptureAuditLog
         public readonly ?int $imageWidth = null,
         public readonly ?int $imageHeight = null,
         public readonly ?string $imageMimeType = null,
+        public readonly ?string $errorMessage = null,
     ) {
     }
 
@@ -60,6 +61,7 @@ final class CaptureAuditLog
                 $this->products
             ),
             'timings' => $this->timings->toArray(),
+            'error_message' => $this->errorMessage,
         ];
     }
 }
