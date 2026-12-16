@@ -10,12 +10,15 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 
 `OrderValidator` es también el responsable de interpretar los códigos crudos: llama a `Gs1DeterministicParser` sobre `ExtractionResult::$productCodes` para obtener `list<ExtractedProduct>` antes de cruzar el pedido.
 
+> **Regla de simbologías y proximidad:** la validación solo consume códigos de producto `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128`; QR, UPC y cualquier otra simbología están prohibidos y no deben llegar en `productCodes`. El `CODE-39` se usa exclusivamente para identificar el pedido en Extracción. En cada caja, el `DataMatrix` y el `EAN` del mismo producto están siempre físicamente próximos entre sí; esta invariante es la base para asociar lote/caducidad al GTIN del EAN cuando el Data Matrix no incluye `(01)`.
+
 ## 2. Requisitos Funcionales
 1. **Desacoplamiento de la fuente de pedidos (`OrderRepositoryInterface`):**
    - El motor de validación no debe acoplarse a una base de datos concreta ni a un ERP específico.
    - En esta Prueba de Concepto (PoC), la implementación será `JsonOrderRepository`, que lee los pedidos de prueba desde un archivo estructurado (`tests/fixtures/orders.json`), dejando preparada la interfaz para conectarse en el futuro a la API o base de datos del sistema de inventario del cliente.
 2. **Interpretación de códigos crudos de producto:**
    - Antes de validar, `OrderValidator` ejecuta `Gs1DeterministicParser::parseProducts($extractionResult->productCodes)`.
+   - Solo se aceptan códigos de producto `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128`; cualquier otra simbología está prohibida y se ignora o rechaza según el contrato de Extracción.
    - Si el parser devuelve productos, se usan como `extractedProducts`.
    - Si el parser devuelve `[]`, se construye un `ExtractedProduct` por cada código crudo usando `data` como `sku` y `[$code]` como `rawCodes`.
    - Esta interpretación es siempre determinista y no realiza llamadas de red.
@@ -117,7 +120,7 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 
 ## 4. Manejo de Errores y Casos Borde
 - **Normalización de claves:** La comparación de `orderNumber`, `sku` y `batch` debe ignorar espacios en blanco laterales (`trim`) y ser insensible a mayúsculas/minúsculas (`strtoupper`) para evitar falsos negativos por diferencias de formato entre códigos de barras y ERP.
-- **Canonicalización GTIN:** los SKU numéricos con longitud GTIN estándar (`8`, `12`, `13` o `14`) se normalizan a GTIN-14 con ceros a la izquierda antes de comparar. Sin esta regla, un UPC-A/EAN-13 devuelto por un decodificador no coincide con el GTIN-14 del pedido y produce falsos `MISSING_PRODUCT`/`UNEXPECTED_PRODUCT`. Esta regla se aplica solo a SKU; `orderNumber` y `batch` mantienen `strtoupper(trim(...))` para no alterar códigos internos numéricos.
+- **Canonicalización GTIN:** los SKU numéricos con longitud GTIN estándar (`8`, `12`, `13` o `14`) se normalizan a GTIN-14 con ceros a la izquierda antes de comparar. Sin esta regla, un EAN-13 devuelto por el decodificador no coincide con el GTIN-14 del pedido y produce falsos `MISSING_PRODUCT`/`UNEXPECTED_PRODUCT`. Esta regla se aplica solo a SKU; `orderNumber` y `batch` mantienen `strtoupper(trim(...))` para no alterar códigos internos numéricos.
 - **Múltiples discrepancias simultáneas:** El validador no debe detenerse en el primer error; debe evaluar todas las líneas y devolver la lista completa de discrepancias en un único `ValidationReport`.
 
 ### 4.1. Decisiones de interpretación
@@ -133,6 +136,7 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 6. **Líneas duplicadas:** un pedido con el mismo SKU repetido (normalizado) o dos pedidos cuya clave normalizada coincida se considera fixture inválido y lanza `OrderRepositoryException`.
 7. **Productos no interpretables:** si `ExtractionResult::$productCodes` está vacío o el parser no reconoce GS1, se usa el fallback de SKU crudo. Un código de producto sin GS1 (p. ej. un EAN-13 plano) se compara por su dato normalizado con `SkuNormalizer`.
 8. **Canonicalización GTIN:** se aplica de forma consistente en repositorio, validador y auditoría.
+9. **Simbologías prohibidas y proximidad:** QR, UPC y cualquier simbología distinta de `DataMatrix`/`EAN`/`CODE-128` no se interpretan como producto. Cuando un `DataMatrix` aporta lote/caducidad sin `(01)` GTIN, su asociación con el `EAN` debe basarse en la proximidad espacial de ambos códigos dentro de la misma caja.
 
 ## 5. Criterios de Aceptación
 1. **Pedido 100% válido:** Todos los SKUs, cantidades y lotes coinciden y ningún producto está caducado. Devuelve `status === ValidationStatus::VALID`, `isValid === true` y `discrepancies === []`.
@@ -141,5 +145,5 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 4. **Discrepancia de cantidad:** El pedido espera 2 unidades de SKU-A y solo se detecta 1. Devuelve `INVALID` con `QUANTITY_MISMATCH` (`expected: 2, actual: 1`).
 5. **Producto caducado:** El producto tiene `expirationDate = '2026-01-15'` y `referenceDate = '2026-12-13'`. Devuelve `INVALID` con `EXPIRED_PRODUCT` para ese SKU.
 6. **Integración con el parser GS1:** Un `ExtractionResult` con códigos GS1 crudos produce los `ExtractedProduct` esperados (SKU GTIN-14, lote, fechas); si los códigos no son GS1, el validador usa el dato crudo como SKU.
-7. **Validación integral E2E sobre las 9 muestras:** Al ejecutar el flujo completo desde las 9 imágenes de muestra (`sample_001`-`sample_009`) contra `tests/fixtures/orders.json`, los informes generados se comparan con los resultados esperados documentados en `tests/fixtures/ground_truth/README.md`. Resultado: 2 `valid`, 7 `invalid`, 0 `extraction_failed`.
+7. **Validación integral E2E sobre las 9 muestras:** Al ejecutar el flujo completo desde las 9 imágenes de muestra (`sample_001`-`sample_009`) contra `tests/fixtures/orders.json`, los informes generados se comparan con los resultados esperados documentados en `tests/fixtures/ground_truth/README.md`. Resultado: 4 `valid`, 5 `invalid`, 0 `extraction_failed`.
 8. **Canonicalización GTIN:** un SKU EAN-13 extraído de la captura coincide con una línea GTIN-14 del pedido, y viceversa, sin generar `MISSING_PRODUCT` ni `UNEXPECTED_PRODUCT`.

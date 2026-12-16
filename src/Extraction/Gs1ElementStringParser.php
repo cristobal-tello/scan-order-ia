@@ -101,14 +101,16 @@ final class Gs1ElementStringParser
         $mfgDate = null;
         $expDate = null;
         $serial = null;
+        $pkgDate = null;
+        $bestBefore = null;
 
         foreach ($matches as $match) {
             $ai = $match[1];
             $value = trim($match[2]);
-            self::assignField($ai, $value, $gtin, $batch, $mfgDate, $expDate, $serial);
+            self::assignField($ai, $value, $gtin, $batch, $mfgDate, $expDate, $serial, $pkgDate, $bestBefore);
         }
 
-        return self::buildResult($gtin, $batch, $mfgDate, $expDate, $serial);
+        return self::buildResult($gtin, $batch, $mfgDate, $expDate, $serial, $pkgDate, $bestBefore);
     }
 
     private static function parseRaw(string $data): ?Gs1ParsedData
@@ -122,6 +124,8 @@ final class Gs1ElementStringParser
         $mfgDate = null;
         $expDate = null;
         $serial = null;
+        $pkgDate = null;
+        $bestBefore = null;
 
         while ($pos < $len) {
             // Skip GS separator
@@ -140,7 +144,7 @@ final class Gs1ElementStringParser
                     $fieldLen = self::FIXED_LENGTH_AIS[$ai];
                     if ($pos + 2 + $fieldLen <= $len) {
                         $value = substr($data, $pos + 2, $fieldLen);
-                        self::assignField($ai, $value, $gtin, $batch, $mfgDate, $expDate, $serial);
+                        self::assignField($ai, $value, $gtin, $batch, $mfgDate, $expDate, $serial, $pkgDate, $bestBefore);
                         $pos += 2 + $fieldLen;
                         $parsed = true;
                         $foundAny = true;
@@ -150,7 +154,7 @@ final class Gs1ElementStringParser
                     $gsPos = strpos($data, self::GS, $start);
                     $end = $gsPos !== false ? $gsPos : $len;
                     $value = substr($data, $start, $end - $start);
-                    self::assignField($ai, $value, $gtin, $batch, $mfgDate, $expDate, $serial);
+                    self::assignField($ai, $value, $gtin, $batch, $mfgDate, $expDate, $serial, $pkgDate, $bestBefore);
                     $pos = $gsPos !== false ? $gsPos + 1 : $len;
                     $parsed = true;
                     $foundAny = true;
@@ -166,7 +170,7 @@ final class Gs1ElementStringParser
             return null;
         }
 
-        return self::buildResult($gtin, $batch, $mfgDate, $expDate, $serial);
+        return self::buildResult($gtin, $batch, $mfgDate, $expDate, $serial, $pkgDate, $bestBefore);
     }
 
     private static function assignField(
@@ -177,6 +181,8 @@ final class Gs1ElementStringParser
         ?string &$mfgDate,
         ?string &$expDate,
         ?string &$serial,
+        ?string &$pkgDate = null,
+        ?string &$bestBefore = null,
     ): void {
         switch ($ai) {
             case '01':
@@ -187,6 +193,12 @@ final class Gs1ElementStringParser
                 break;
             case '11':
                 $mfgDate = self::normalizeDate($value);
+                break;
+            case '13':
+                $pkgDate = self::normalizeDate($value);
+                break;
+            case '15':
+                $bestBefore = self::normalizeDate($value);
                 break;
             case '17':
                 $expDate = self::normalizeDate($value);
@@ -203,9 +215,12 @@ final class Gs1ElementStringParser
         ?string $mfgDate,
         ?string $expDate,
         ?string $serial,
+        ?string $pkgDate = null,
+        ?string $bestBefore = null,
     ): ?Gs1ParsedData {
         if ($gtin === null && $batch === null && $mfgDate === null
-            && $expDate === null && $serial === null) {
+            && $expDate === null && $serial === null
+            && $pkgDate === null && $bestBefore === null) {
             return null;
         }
 
@@ -215,6 +230,8 @@ final class Gs1ElementStringParser
             manufacturingDate: $mfgDate,
             expirationDate: $expDate,
             serialNumber: $serial,
+            packagingDate: $pkgDate,
+            bestBeforeDate: $bestBefore,
         );
     }
 

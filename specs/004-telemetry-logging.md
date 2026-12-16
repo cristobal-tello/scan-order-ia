@@ -6,7 +6,7 @@
 - **Depende de:** `CapturedImage` (Spec 001), `ExtractionResult` (Spec 002), `ValidationReport` (Spec 003)
 
 ## 1. Objetivo
-Registrar por cada fotografía procesada un log estructurado (JSON Lines + salida legible opcional) que cuantifique el porcentaje de éxito en la lectura de códigos de barras 1D y 2D (Data Matrix), el porcentaje de éxito en la identificación y cuadre de productos, los tiempos de procesamiento por fase y cualquier indicador relevante para evaluar la viabilidad técnica de la Prueba de Concepto (PoC).
+Registrar por cada fotografía procesada un log estructurado (JSON Lines + salida legible opcional) que cuantifique el porcentaje de éxito en la lectura de los códigos permitidos (`CODE-39` para el pedido; `DataMatrix`, `EAN` y `CODE-128` para productos), el porcentaje de éxito en la identificación y cuadre de productos, los tiempos de procesamiento por fase y cualquier indicador relevante para evaluar la viabilidad técnica de la Prueba de Concepto (PoC). QR, UPC y cualquier otra simbología están prohibidos y no deben registrarse como códigos leídos.
 
 ## 2. Requisitos Funcionales
 1. **Generación de un registro único por captura (`CaptureAuditLog`):**
@@ -17,7 +17,7 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
    - **Éxito de identificación de productos (`productSuccessRate`):** (`ValidationReport::$matchedUnits` / `ValidationReport::$expectedUnits`) * 100. Si el pedido no existe (`ORDER_NOT_FOUND`) o no hay unidades esperadas, se registra `0.0`.
    - **Completitud de metadatos por producto (`attributeCompletenessRate`):** media de campos opcionales presentes (`batchOrSerial`, `manufacturingDate`, `expirationDate`) sobre los productos extraídos, expresada en porcentaje. Sin productos, `0.0`.
 3. **Desglose por código y por producto:**
-   - **Por código:** región (`order` o `products`), simbología (`CODE-39`, `DataMatrix`, `EAN-13`, etc.), valor crudo y origen (`zxing` para todos los códigos deterministas).
+   - **Por código:** región (`order` o `products`), simbología permitida (`CODE-39` solo en `order`; `DataMatrix`, `EAN-13`, `EAN-8` o `CODE-128` en `products`), valor crudo y origen (`zxing` para todos los códigos deterministas). Nunca se registran simbologías prohibidas como QR o UPC.
    - **Por producto:** SKU, cantidad detectada vs. esperada, porcentaje de coincidencia, porcentaje de completitud de metadatos y estado (`matched`, `missing`, `unexpected`, `quantity_mismatch`, `expired`, `batch_mismatch`).
 4. **Datos adicionales de telemetría para la PoC:**
    - Latencia desglosada en milisegundos: `captureMs`, `cropMs`, `zbarMs`, `validationMs`, `totalMs` y `extractionMs`.

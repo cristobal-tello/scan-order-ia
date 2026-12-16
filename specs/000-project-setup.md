@@ -12,7 +12,7 @@ Establecer un entorno de desarrollo y ejecución 100% aislado mediante Docker pa
    - El sistema anfitrión únicamente requiere Docker, Docker Compose y Make.
    - Todas las ejecuciones de PHP, Composer, PHPUnit, PHPStan y PHP-CS-Fixer se realizarán dentro del servicio `app`.
 2. **Soporte nativo de procesamiento de imagen y decodificación:**
-   - La imagen Docker debe incluir PHP 8.1 CLI (Debian Bookworm), la extensión `ext-imagick` habilitada para recortes rápidos por regiones de interés (ROI), `python3-pip` + `python3-pil` + `zxing-cpp` (Python) para decodificación de códigos 1D y 2D (CODE-39, CODE-128, EAN-13, DataMatrix, QR) en una sola pasada vía `bin/zxing-decode.py`.
+   - La imagen Docker debe incluir PHP 8.1 CLI (Debian Bookworm), la extensión `ext-imagick` habilitada para recortes rápidos por regiones de interés (ROI), `python3-pip` + `python3-pil` + `zxing-cpp` (Python) para decodificación determinista vía `bin/zxing-decode.py` limitada a las simbologías permitidas: `CODE-39` (exclusivamente para el número de pedido), `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` (para productos). QR, UPC y cualquier otra simbología están prohibidos y no deben decodificarse.
 3. **Estructura de directorios SDD:**
    - Separación estricta entre especificaciones (`specs/`), configuración (`config/`), código fuente bajo PSR-4 (`src/` -> `ScanOrderIa\`) y suite de pruebas con muestras reales (`tests/` -> `ScanOrderIa\Tests\`).
 4. **Puerta de calidad automatizada (`make check`):**

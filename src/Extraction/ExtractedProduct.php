@@ -8,7 +8,6 @@ final class ExtractedProduct
 {
     /**
      * @param list<RawDecodedCode> $rawCodes
-     * @param array<string, scalar> $extraAttributes
      */
     public function __construct(
         public readonly string $sku,
@@ -16,7 +15,8 @@ final class ExtractedProduct
         public readonly ?string $manufacturingDate = null,
         public readonly ?string $expirationDate = null,
         public readonly array $rawCodes = [],
-        public readonly array $extraAttributes = [],
+        public readonly ?string $packagingDate = null,
+        public readonly ?string $bestBeforeDate = null,
     ) {
     }
 }

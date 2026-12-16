@@ -9,7 +9,6 @@ use ScanOrderIa\Extraction\BarcodeDecoderInterface;
 use ScanOrderIa\Extraction\BoundingBox;
 use ScanOrderIa\Extraction\ImagickImageCropper;
 use ScanOrderIa\Extraction\OrderCodeValidator;
-use ScanOrderIa\Extraction\PreprocessingBarcodeDecoder;
 use ScanOrderIa\Extraction\RawDecodedCode;
 use ScanOrderIa\Extraction\ZxingBarcodeDecoder;
 
@@ -38,7 +37,7 @@ final class DeterministicRegressionTest extends TestCase
     protected function setUp(): void
     {
         $this->cropper = new ImagickImageCropper();
-        $this->decoder = new PreprocessingBarcodeDecoder(new ZxingBarcodeDecoder());
+        $this->decoder = new ZxingBarcodeDecoder();
         $this->validator = new OrderCodeValidator('CODE-39', 2, 30);
         $this->orderRegion = new BoundingBox(0.40, 0.0, 0.60, 0.50);
         $this->referenceDate = new \DateTimeImmutable(self::REFERENCE_DATE);
@@ -69,7 +68,7 @@ final class DeterministicRegressionTest extends TestCase
         self::assertCount(0, $result['productCodes']);
     }
 
-    public function testSample004OrderCodeViaPreprocessing(): void
+    public function testSample004OrderCode(): void
     {
         $result = $this->extract('sample_004.jpg');
 
@@ -107,7 +106,33 @@ final class DeterministicRegressionTest extends TestCase
         $result = $this->extract('sample_007.jpg');
 
         self::assertSame('264792062', $result['orderCode']);
-        self::assertNotEmpty($result['productCodes']);
+
+        $dmValues = array_map(
+            static fn (RawDecodedCode $c): string => $c->data,
+            array_values(array_filter(
+                $result['productCodes'],
+                static fn (RawDecodedCode $c): bool => $c->symbology === 'DataMatrix'
+            ))
+        );
+        sort($dmValues);
+        self::assertSame([
+            '(17)301031(10)R47730641',
+            '(17)301031(10)R47730642',
+        ], $dmValues);
+
+        $eanValues = array_map(
+            static fn (RawDecodedCode $c): string => $c->data,
+            array_values(array_filter(
+                $result['productCodes'],
+                static fn (RawDecodedCode $c): bool => $c->symbology === 'EAN-13'
+            ))
+        );
+        self::assertContains('0195573556921', $eanValues);
+        self::assertContains('0195573589608', $eanValues);
+
+        foreach ($result['productCodes'] as $code) {
+            self::assertContains($code->symbology, ['DataMatrix', 'EAN-13', 'EAN-8', 'CODE-128']);
+        }
     }
 
     public function testSample009OrderCodeAndOneProduct(): void
@@ -138,7 +163,7 @@ final class DeterministicRegressionTest extends TestCase
         $crop = $this->cropper->crop($path, $this->orderRegion);
 
         try {
-            $orderRegionCodes = $this->decoder->decode($crop);
+            $orderRegionCodes = $this->decoder->decode($crop, ['CODE-39'], true);
         } finally {
             if (file_exists($crop)) {
                 unlink($crop);
@@ -147,7 +172,7 @@ final class DeterministicRegressionTest extends TestCase
 
         $orderCode = $this->validator->findOrderCode($orderRegionCodes, $this->referenceDate);
 
-        $allCodes = $this->decoder->decode($path);
+        $allCodes = $this->decoder->decode($path, ['DataMatrix', 'EAN-13', 'EAN-8', 'CODE-128'], true);
         $productCodes = array_values(array_filter(
             $allCodes,
             static fn (RawDecodedCode $c): bool => $c->data !== $orderCode->data

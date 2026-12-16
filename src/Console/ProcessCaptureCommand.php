@@ -12,6 +12,7 @@ use ScanOrderIa\Extraction\CodeExtractorInterface;
 use ScanOrderIa\Extraction\Exception\DecoderExecutionException;
 use ScanOrderIa\Extraction\Exception\OrderCodeNotFoundException;
 use ScanOrderIa\Extraction\ExtractionFactory;
+use ScanOrderIa\Extraction\RawDecodedCode;
 use ScanOrderIa\Telemetry\AuditLoggerInterface;
 use ScanOrderIa\Telemetry\CaptureAuditLogFactory;
 use ScanOrderIa\Telemetry\JsonLinesAuditLogger;
@@ -24,6 +25,7 @@ use ScanOrderIa\Validation\OrderValidatorInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
+use Symfony\Component\Console\Helper\TableSeparator;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -193,12 +195,18 @@ final class ProcessCaptureCommand extends Command
             $this->writeJson($output, $outputData);
         } else {
             $table = new Table($output);
-            $table->setHeaders(['Image', 'Order', 'Status', 'SKU', 'Batch', 'Expiry', 'Success']);
+            $table->setHeaders(['Image', 'Order', 'Status', 'Barcode', 'SKU', 'Batch', 'Expiry', 'Raw Data', 'Success']);
 
             $validCount = 0;
             $failedCount = 0;
 
+            $resultIndex = 0;
             foreach ($results as $res) {
+                if ($resultIndex > 0) {
+                    $table->addRow(new TableSeparator());
+                }
+                $resultIndex++;
+
                 $status = $res->validationReport?->status->value ?? 'extraction_failed';
                 $successStr = $res->isSuccess ? 'YES' : 'NO';
                 if ($res->isSuccess) {
@@ -217,18 +225,39 @@ final class ProcessCaptureCommand extends Command
                         '-',
                         '-',
                         '-',
+                        '-',
+                        '-',
                         $successStr,
                     ]);
                 } else {
                     foreach ($products as $i => $product) {
                         $isFirst = $i === 0;
+                        $productNum = sprintf('#%d', $i + 1);
+                        $symbologies = array_map(
+                            static fn (RawDecodedCode $c): string => $c->symbology,
+                            $product->rawCodes,
+                        );
+                        $barcodeCol = $symbologies !== []
+                            ? $productNum . ' ' . implode(', ', array_unique($symbologies))
+                            : $productNum;
+
+                        $rawDataParts = [];
+                        foreach ($product->rawCodes as $code) {
+                            if ($code->symbology === 'DataMatrix') {
+                                $rawDataParts[] = $code->data;
+                            }
+                        }
+                        $rawDataCol = $rawDataParts !== [] ? implode(' | ', $rawDataParts) : '-';
+
                         $table->addRow([
                             $isFirst ? basename($res->capturedImage->path) : '',
                             $isFirst ? ($res->extractionResult?->orderNumber ?? 'N/A') : '',
                             $isFirst ? $status : '',
+                            $barcodeCol,
                             $product->sku,
                             $product->batchOrSerial ?? '-',
                             $product->expirationDate ?? '-',
+                            $rawDataCol,
                             $isFirst ? $successStr : '',
                         ]);
                     }
@@ -289,8 +318,6 @@ final class ProcessCaptureCommand extends Command
 
         $timings = new StageTimings(
             captureMs: $captureMs,
-            cropMs: 0.0,
-            zbarMs: 0.0,
             validationMs: $validationMs,
             totalMs: $totalMs,
             extractionMs: $extractionMs,

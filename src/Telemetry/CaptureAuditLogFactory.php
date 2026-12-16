@@ -97,7 +97,7 @@ final class CaptureAuditLogFactory
                 region: 'order',
                 symbology: $extraction->rawOrderCode->symbology,
                 rawValue: $extraction->rawOrderCode->data,
-                source: self::sourceForSymbology($extraction->rawOrderCode->symbology),
+                source: 'zxing',
             ),
         ];
 
@@ -106,16 +106,11 @@ final class CaptureAuditLogFactory
                 region: 'products',
                 symbology: $code->symbology,
                 rawValue: $code->data,
-                source: self::sourceForSymbology($code->symbology),
+                source: 'zxing',
             );
         }
 
         return $entries;
-    }
-
-    private static function sourceForSymbology(string $symbology): string
-    {
-        return 'zxing';
     }
 
     /**

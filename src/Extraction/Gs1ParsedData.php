@@ -12,6 +12,8 @@ final class Gs1ParsedData
         public readonly ?string $manufacturingDate,
         public readonly ?string $expirationDate,
         public readonly ?string $serialNumber,
+        public readonly ?string $packagingDate = null,
+        public readonly ?string $bestBeforeDate = null,
     ) {
     }
 }

@@ -9,10 +9,11 @@ use Symfony\Component\Process\Exception\ExceptionInterface as ProcessException;
 use Symfony\Component\Process\Process;
 
 /**
- * Decodes 1D and 2D barcodes via zxing-cpp (Python wrapper).
+ * Decodes allowed barcodes via zxing-cpp (Python wrapper).
  *
- * Replaces ZbarBarcodeDecoder + DmtxBarcodeDecoder: a single engine that reads
- * CODE-39, CODE-128, EAN-13, DataMatrix, QR and others in one pass.
+ * Allowed symbologies: CODE-39 (exclusively for the order code), DataMatrix and
+ * EAN (EAN-13/EAN-8, for product codes). CODE-128, QR, UPC and any other
+ * symbology are prohibited.
  */
 final class ZxingBarcodeDecoder implements BarcodeDecoderInterface
 {
@@ -23,11 +24,26 @@ final class ZxingBarcodeDecoder implements BarcodeDecoderInterface
     }
 
     /**
+     * @param string[]|null $formats
      * @return list<RawDecodedCode>
      */
-    public function decode(string $imagePath): array
-    {
-        $process = new Process(['python3', $this->scriptPath, $imagePath]);
+    public function decode(
+        string $imagePath,
+        ?array $formats = null,
+        bool $preprocess = false,
+    ): array {
+        $command = ['python3', $this->scriptPath, $imagePath];
+
+        if ($formats !== null) {
+            $command[] = '--formats';
+            $command[] = implode(',', $formats);
+        }
+
+        if ($preprocess) {
+            $command[] = '--preprocess';
+        }
+
+        $process = new Process($command);
         $process->setTimeout($this->timeoutSeconds);
 
         try {
@@ -57,8 +73,8 @@ final class ZxingBarcodeDecoder implements BarcodeDecoderInterface
             throw new DecoderExecutionException('zxing-decode returned invalid JSON.');
         }
 
-        /** @var array<string, RawDecodedCode> $seen */
-        $seen = [];
+        /** @var list<RawDecodedCode> $results */
+        $results = [];
 
         /** @var mixed $item */
         foreach ($decoded as $item) {
@@ -76,11 +92,13 @@ final class ZxingBarcodeDecoder implements BarcodeDecoderInterface
             // Normalize ZXing format names to match our conventions
             $symbology = self::normalizeSymbology($symbology);
 
-            $key = $symbology . '|' . $data;
-            $seen[$key] ??= new RawDecodedCode($symbology, $data, 0);
+            /** @var array<string, array{x: int, y: int}>|null $position */
+            $position = is_array($item['position'] ?? null) ? $item['position'] : null;
+
+            $results[] = new RawDecodedCode($symbology, $data, $position);
         }
 
-        return array_values($seen);
+        return $results;
     }
 
     private static function normalizeSymbology(string $format): string
@@ -88,12 +106,9 @@ final class ZxingBarcodeDecoder implements BarcodeDecoderInterface
         return match ($format) {
             'Code 39' => 'CODE-39',
             'Code 128' => 'CODE-128',
+            'Data Matrix' => 'DataMatrix',
             'EAN-8' => 'EAN-8',
             'EAN-13' => 'EAN-13',
-            'UPC-A' => 'UPC-A',
-            'UPC-E' => 'UPC-E',
-            'Data Matrix' => 'DataMatrix',
-            'QR Code' => 'QRCode',
             default => $format,
         };
     }

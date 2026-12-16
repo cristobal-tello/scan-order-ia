@@ -15,6 +15,11 @@ final class OrderCodeValidator
     ) {
     }
 
+    public function requiredSymbology(): string
+    {
+        return $this->requiredSymbology;
+    }
+
     /**
      * Finds and validates the order code from a list of decoded codes.
      * Returns the first CODE-39 code whose value starts with the expected year prefix.

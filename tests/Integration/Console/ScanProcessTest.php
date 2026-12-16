@@ -68,8 +68,8 @@ final class ScanProcessTest extends TestCase
         self::assertCount(9, $decoded);
 
         $statuses = array_map(static fn (array $entry): string => (string) $entry['status'], $decoded);
-        self::assertSame(2, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
-        self::assertSame(7, count(array_filter($statuses, static fn (string $status): bool => $status === 'invalid')));
+        self::assertSame(4, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
+        self::assertSame(5, count(array_filter($statuses, static fn (string $status): bool => $status === 'invalid')));
 
         $logLines = file($configDir . '/audit.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         self::assertNotFalse($logLines);

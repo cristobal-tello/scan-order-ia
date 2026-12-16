@@ -13,6 +13,7 @@ No existe una capa de caso de uso separada: `ProcessCaptureCommand` contiene la 
 ## 2. Requisitos Funcionales
 1. **Coordinación del pipeline (`ProcessCaptureCommand`):**
    - Orquesta las 4 fases de dominio directamente desde el comando (`processTarget()`).
+   - El pipeline solo procesa las simbologías permitidas: `CODE-39` exclusivamente para el número de pedido y `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` para productos. QR, UPC y cualquier otra simbología están prohibidos y no deben aparecer en la salida. En cada caja de producto, `DataMatrix` y `EAN` están siempre próximos entre sí.
    - Mide con precisión de milisegundos (`hrtime(true)`) el tiempo invertido en cada fase (`captureMs`, `extractionMs`, `validationMs`, `totalMs`).
    - **Garantía de auditoría continua:** Aunque la extracción falle (`OrderCodeNotFoundException`, `DecoderExecutionException`), el comando debe capturar el error, registrar igualmente la entrada de auditoría en `AuditLoggerInterface` con estado `extraction_failed` y devolver un resultado estructurado (`PipelineExecutionResult`) sin interrumpir el procesamiento de un lote de imágenes.
 2. **Comando CLI (`scan:process`):**
@@ -20,6 +21,7 @@ No existe una capa de caso de uso separada: `ProcessCaptureCommand` contiene la 
    - **Argumentos y opciones soportadas:**
      - `target` (argumento opcional): Nombre o ruta de un archivo específico a procesar (ej. `sample_001.jpg`). Si se omite en modo `filesystem`, procesa todas las imágenes devueltas por `ImageSourceInterface::listImages()`; si la lista está vacía (p. ej. cámara), dispara una captura única.
      - `--format` (`table` | `json`, por defecto `table`): Permite imprimir una tabla visual en consola para pruebas humanas o un JSON limpio por stdout para integración con scripts o futuros sistemas.
+     - **Formato `table`:** columnas `Image`, `Order`, `Status`, `Barcode`, `SKU`, `Batch`, `Expiry`, `Raw Data`, `Success`. Los productos se numeran `#1`, `#2`, etc. en la columna `Barcode` junto con sus tipos de simbología detectados (ej. `#1 EAN-13, DataMatrix`). La columna `Raw Data` muestra los datos crudos solo de códigos DataMatrix. En modo lote, se insertan filas `TableSeparator` para separar los resultados de múltiples imágenes.
    - `configDir` se recibe como parámetro del constructor (por defecto `'config'`); `bin/console` lo resuelve de los argumentos `--config-dir`/`-c`.
 3. **Códigos de salida estándar (Exit Codes):**
    - `0` (`Command::SUCCESS`): Todas las capturas procesadas son válidas (`ValidationStatus::VALID`).
@@ -69,13 +71,13 @@ Script ejecutable PHP (`#!/usr/bin/env php`) que carga `vendor/autoload.php`, re
 3. **Orden de pedidos:** si existe `{config-dir}/orders.json` se usa; si no, se usa `tests/fixtures/orders.json`.
 4. **Auditoría:** toda extracción fallida deja entrada; ningún fallo de captura genera `CaptureAuditLog`.
 5. **Rutas relativas:** `input_directory` de `devices.json` y `file_path` de `logging.json` se resuelven contra la raíz del proyecto.
-6. **Campos JSON de extracción:** la salida incluye `image_file`, `order_number`, `order_code`, `products`, `status`, `is_success`, `error_message` y `discrepancies`.
+6. **Campos JSON de extracción:** la salida incluye `image_file`, `order_number`, `order_code`, `products`, `status`, `is_success`, `error_message` y `discrepancies`. Los códigos de producto solo pueden ser `DataMatrix`, `EAN` o `CODE-128`; nunca QR, UPC ni otras simbologías prohibidas. Los códigos `CODE-128` se filtran mediante `isProductCode`: solo se aceptan los que contienen un GTIN válido o contenido GS1 parseable; las etiquetas de envío/tracking se excluyen.
 7. **Clasificación de errores:** solo `CaptureException` se etiqueta como `capture_failed`; cualquier otro fallo se etiqueta como `processing_failed`. Un `orders.json` inválido se detecta al construir el repositorio y se trata como `configuration_error` (exit 2).
 
 ## 5. Criterios de Aceptación
 1. **Ejecución exitosa de extremo a extremo:** Al procesar `sample_005.jpg` con un pedido válido, devuelve `isSuccess === true`, `validationReport->status === ValidationStatus::VALID` y persiste 1 línea en el logger de auditoría.
 2. **Resiliencia ante fallo de extracción:** Si `CodeExtractorInterface` lanza `OrderCodeNotFoundException` en un target, el comando no propaga excepción no capturada; devuelve `isSuccess === false`, `errorMessage` poblado y registra la entrada fallida en `AuditLoggerInterface`.
 3. **Salida CLI en formato JSON (`--format=json`):** Ejecutar `scan:process sample_005.jpg --format=json` emite una cadena JSON decodificable sin texto extra en stdout y devuelve código de salida `0` si el pedido es válido.
-4. **Suite E2E sobre las 9 muestras reales:** Ejecutar `php bin/console scan:process` en modo offline procesa las 9 imágenes, genera 9 entradas en el fichero de auditoría y produce el informe consolidado. Estados esperados: 2 `valid`, 7 `invalid`.
+4. **Suite E2E sobre las 9 muestras reales:** Ejecutar `php bin/console scan:process` en modo offline procesa las 9 imágenes, genera 9 entradas en el fichero de auditoría y produce el informe consolidado. Estados esperados: 4 `valid`, 5 `invalid`.
 5. **Exit codes:** `0` si todas las capturas son válidas, `1` si alguna es inválida o falla, `2` para formato inválido o `--config-dir` inválido.
 6. **Cobertura actual:** `tests/Integration/Console/ScanProcessTest.php` cubre la salida JSON individual y el lote de 9 muestras.

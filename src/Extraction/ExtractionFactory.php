@@ -10,10 +10,8 @@ final class ExtractionFactory
     {
         $config = ExtractionConfig::fromFile($configPath);
 
-        $decoder = new PreprocessingBarcodeDecoder(
-            new ZxingBarcodeDecoder(
-                timeoutSeconds: $config->decoderTimeoutSeconds,
-            ),
+        $decoder = new ZxingBarcodeDecoder(
+            timeoutSeconds: $config->decoderTimeoutSeconds,
         );
 
         return new CodeExtractor(
