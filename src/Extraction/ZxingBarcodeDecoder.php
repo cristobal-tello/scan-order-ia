@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ScanOrderIa\Extraction;
 
 use ScanOrderIa\Extraction\Exception\DecoderExecutionException;
-use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Exception\ExceptionInterface as ProcessException;
 use Symfony\Component\Process\Process;
 
 /**
@@ -32,9 +32,9 @@ final class ZxingBarcodeDecoder implements BarcodeDecoderInterface
 
         try {
             $process->run();
-        } catch (ProcessTimedOutException $e) {
+        } catch (ProcessException $e) {
             throw new DecoderExecutionException(
-                sprintf('zxing-decode timed out after %d seconds on: %s', $this->timeoutSeconds, $imagePath),
+                sprintf('zxing-decode process error on %s: %s', $imagePath, $e->getMessage()),
                 0,
                 $e
             );

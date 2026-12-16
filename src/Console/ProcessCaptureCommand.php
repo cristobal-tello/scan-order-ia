@@ -10,7 +10,6 @@ use ScanOrderIa\Capture\ImageSourceFactory;
 use ScanOrderIa\Capture\ImageSourceInterface;
 use ScanOrderIa\Extraction\CodeExtractorInterface;
 use ScanOrderIa\Extraction\Exception\DecoderExecutionException;
-use ScanOrderIa\Extraction\Exception\NoProductsDetectedException;
 use ScanOrderIa\Extraction\Exception\OrderCodeNotFoundException;
 use ScanOrderIa\Extraction\ExtractionFactory;
 use ScanOrderIa\Telemetry\AuditLoggerInterface;
@@ -276,7 +275,7 @@ final class ProcessCaptureCommand extends Command
             $validationStart = hrtime(true);
             $validationReport = $orderValidator->validate($extractionResult, null);
             $validationMs = (hrtime(true) - $validationStart) / 1_000_000;
-        } catch (OrderCodeNotFoundException | NoProductsDetectedException | DecoderExecutionException $e) {
+        } catch (OrderCodeNotFoundException | DecoderExecutionException $e) {
             $extractionMs = (hrtime(true) - $extractionStart) / 1_000_000;
             $errorMessage = $e->getMessage();
         }

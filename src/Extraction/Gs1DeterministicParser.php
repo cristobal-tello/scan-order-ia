@@ -10,7 +10,7 @@ final class Gs1DeterministicParser
      * @param list<RawDecodedCode> $rawCodes
      * @return list<ExtractedProduct>
      */
-    public function parseProducts(array $rawCodes, string $imagePath): array
+    public function parseProducts(array $rawCodes): array
     {
         if ($rawCodes === []) {
             return [];

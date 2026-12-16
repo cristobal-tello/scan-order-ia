@@ -29,6 +29,19 @@ final class ExtractionConfig
         $this->orderRegionWidth = $this->floatInRange($data, 'order_region.width', 0.0, 1.0);
         $this->orderRegionHeight = $this->floatInRange($data, 'order_region.height', 0.0, 1.0);
 
+        if ($this->orderRegionWidth <= 0.0) {
+            throw new InvalidConfigException('Config key "order_region.width" must be greater than 0.');
+        }
+        if ($this->orderRegionHeight <= 0.0) {
+            throw new InvalidConfigException('Config key "order_region.height" must be greater than 0.');
+        }
+        if (($this->orderRegionX + $this->orderRegionWidth) > 1.0) {
+            throw new InvalidConfigException(sprintf('order_region.x (%.2f) + order_region.width (%.2f) exceeds 1.0.', $this->orderRegionX, $this->orderRegionWidth));
+        }
+        if (($this->orderRegionY + $this->orderRegionHeight) > 1.0) {
+            throw new InvalidConfigException(sprintf('order_region.y (%.2f) + order_region.height (%.2f) exceeds 1.0.', $this->orderRegionY, $this->orderRegionHeight));
+        }
+
         $this->orderBarcodeSymbology = $this->nonEmptyString($data, 'order_barcode.symbology');
         $this->yearPrefixDigits = $this->positiveInt($data, 'order_barcode.year_prefix_digits');
         $this->transitionDays = $this->nonNegativeInt($data, 'order_barcode.transition_days_into_new_year');

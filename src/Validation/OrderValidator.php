@@ -24,7 +24,7 @@ final class OrderValidator implements OrderValidatorInterface
         $referenceDay = $referenceDate->format('Y-m-d');
 
         // Parse raw codes into structured products
-        $products = $this->productParser->parseProducts($extractionResult->productCodes, '');
+        $products = $this->productParser->parseProducts($extractionResult->productCodes);
         if ($products === []) {
             $products = self::rawProducts($extractionResult);
         }
