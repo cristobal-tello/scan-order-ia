@@ -5,9 +5,23 @@ declare(strict_types=1);
 namespace ScanOrderIa\Console;
 
 use ScanOrderIa\Application\PipelineExecutionResult;
-use ScanOrderIa\Application\ProcessCaptureUseCase;
 use ScanOrderIa\Capture\Exception\CaptureException;
+use ScanOrderIa\Capture\ImageSourceFactory;
 use ScanOrderIa\Capture\ImageSourceInterface;
+use ScanOrderIa\Extraction\CodeExtractorInterface;
+use ScanOrderIa\Extraction\Exception\DecoderExecutionException;
+use ScanOrderIa\Extraction\Exception\NoProductsDetectedException;
+use ScanOrderIa\Extraction\Exception\OrderCodeNotFoundException;
+use ScanOrderIa\Extraction\ExtractionFactory;
+use ScanOrderIa\Telemetry\AuditLoggerInterface;
+use ScanOrderIa\Telemetry\CaptureAuditLogFactory;
+use ScanOrderIa\Telemetry\JsonLinesAuditLogger;
+use ScanOrderIa\Telemetry\LoggingConfig;
+use ScanOrderIa\Telemetry\NullAuditLogger;
+use ScanOrderIa\Telemetry\StageTimings;
+use ScanOrderIa\Validation\JsonOrderRepository;
+use ScanOrderIa\Validation\OrderValidator;
+use ScanOrderIa\Validation\OrderValidatorInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
@@ -20,17 +34,53 @@ use Symfony\Component\Console\Output\OutputInterface;
 #[AsCommand(name: 'scan:process', description: 'Captures an image, extracts codes, validates order, and logs metrics.')]
 final class ProcessCaptureCommand extends Command
 {
+    private readonly ?ImageSourceInterface $imageSource;
+    private readonly ?CodeExtractorInterface $codeExtractor;
+    private readonly ?OrderValidatorInterface $orderValidator;
+    private readonly ?AuditLoggerInterface $auditLogger;
+    private readonly CaptureAuditLogFactory $auditLogFactory;
+    private readonly ?string $configurationErrorMessage;
+
     public function __construct(
-        private readonly ?ProcessCaptureUseCase $injectedUseCase = null,
-        private readonly ?ImageSourceInterface $injectedImageSource = null,
+        ?ImageSourceInterface $imageSource = null,
+        ?CodeExtractorInterface $codeExtractor = null,
+        ?OrderValidatorInterface $orderValidator = null,
+        ?AuditLoggerInterface $auditLogger = null,
+        string $configDir = 'config',
+        ?CaptureAuditLogFactory $auditLogFactory = null,
     ) {
         parent::__construct();
+
+        $this->auditLogFactory = $auditLogFactory ?? new CaptureAuditLogFactory();
+
+        try {
+            if ($imageSource !== null) {
+                $this->imageSource = $imageSource;
+                $this->codeExtractor = $codeExtractor;
+                $this->orderValidator = $orderValidator;
+                $this->auditLogger = $auditLogger;
+            } else {
+                $s = $this->buildServices($configDir);
+                $this->imageSource = $s['imageSource'];
+                $this->codeExtractor = $s['codeExtractor'];
+                $this->orderValidator = $s['orderValidator'];
+                $this->auditLogger = $s['auditLogger'];
+            }
+            $this->configurationErrorMessage = null;
+        } catch (\Throwable $e) {
+            $this->imageSource = null;
+            $this->codeExtractor = null;
+            $this->orderValidator = null;
+            $this->auditLogger = null;
+            $this->configurationErrorMessage = $e->getMessage();
+        }
     }
 
     protected function configure(): void
     {
         $this
-            ->addArgument('target', InputArgument::OPTIONAL, 'Specific image file to process')
+            // target is only useful with filesystem source (debug/testing); with a camera, images are captured live.
+            ->addArgument('target', InputArgument::OPTIONAL, 'Image file to process (filesystem only). Omit to process all.')
             ->addOption('format', 'f', InputOption::VALUE_REQUIRED, 'Output format (table|json)', 'table')
             ->addOption('config-dir', 'c', InputOption::VALUE_REQUIRED, 'Configuration directory', 'config');
     }
@@ -44,36 +94,20 @@ final class ProcessCaptureCommand extends Command
             return self::INVALID;
         }
 
-        $configDir = $input->getOption('config-dir');
-        if (!is_string($configDir)) {
-            $configDir = 'config';
-        }
+        if ($this->configurationErrorMessage !== null) {
+            $message = sprintf('Configuration/API key error: %s', $this->configurationErrorMessage);
+            $this->writeError($output, $message);
 
-        if ($this->injectedUseCase !== null && $this->injectedImageSource !== null) {
-            $useCase = $this->injectedUseCase;
-            $imageSource = $this->injectedImageSource;
-        } else {
-            try {
-                $services = Bootstrap::createServices($configDir);
-            } catch (\Throwable $e) {
-                $message = sprintf('Configuration/API key error: %s', $e->getMessage());
-                $this->writeError($output, $message);
-
-                if ($format === 'json') {
-                    $this->writeJson($output, $this->jsonErrorPayload(null, 'configuration_error', $message));
-                }
-
-                return self::INVALID;
+            if ($format === 'json') {
+                $this->writeJson($output, $this->jsonErrorPayload(null, 'configuration_error', $message));
             }
 
-            $useCase = new ProcessCaptureUseCase(
-                imageSource: $services['imageSource'],
-                codeExtractor: $services['codeExtractor'],
-                orderValidator: $services['orderValidator'],
-                auditLogger: $services['auditLogger'],
-                aiModel: $services['aiModel'],
-            );
-            $imageSource = $services['imageSource'];
+            return self::INVALID;
+        }
+
+        $imageSource = $this->imageSource;
+        if ($imageSource === null) {
+            throw new \LogicException('ProcessCaptureCommand services are not initialised.');
         }
 
         $specificTarget = $input->getArgument('target');
@@ -82,7 +116,12 @@ final class ProcessCaptureCommand extends Command
         }
 
         try {
-            $targets = TargetResolver::resolveTargets($imageSource, $specificTarget);
+            if ($specificTarget !== null && trim($specificTarget) !== '') {
+                $targets = [$specificTarget];
+            } else {
+                $images = $imageSource->listImages();
+                $targets = $images !== [] ? $images : [null];
+            }
         } catch (\Throwable $e) {
             $message = sprintf('Capture error: %s', $e->getMessage());
             $this->writeError($output, $message);
@@ -103,7 +142,7 @@ final class ProcessCaptureCommand extends Command
 
         foreach ($targets as $target) {
             try {
-                $result = $useCase->execute($target);
+                $result = $this->processTarget($target);
                 $results[] = $result;
                 $jsonEntries[] = $this->jsonPayloadForResult($result);
 
@@ -164,7 +203,7 @@ final class ProcessCaptureCommand extends Command
                     $failedCount++;
                 }
 
-                $products = $res->extractionResult?->products ?? [];
+                $products = $res->validationReport?->extractedProducts ?? [];
 
                 if ($products === []) {
                     $table->addRow([
@@ -201,6 +240,131 @@ final class ProcessCaptureCommand extends Command
         return $hasFailure ? self::FAILURE : self::SUCCESS;
     }
 
+    private function processTarget(?string $specificTarget): PipelineExecutionResult
+    {
+        $imageSource = $this->imageSource;
+        $codeExtractor = $this->codeExtractor;
+        $orderValidator = $this->orderValidator;
+        $auditLogger = $this->auditLogger;
+        if (
+            $imageSource === null
+            || $codeExtractor === null
+            || $orderValidator === null
+            || $auditLogger === null
+        ) {
+            throw new \LogicException('ProcessCaptureCommand services are not initialised.');
+        }
+
+        $startTime = hrtime(true);
+
+        $captureStart = hrtime(true);
+        $capturedImage = $imageSource->capture($specificTarget);
+        $captureMs = (hrtime(true) - $captureStart) / 1_000_000;
+
+        $extractionResult = null;
+        $validationReport = null;
+        $errorMessage = null;
+        $extractionMs = 0.0;
+        $validationMs = 0.0;
+
+        $extractionStart = hrtime(true);
+
+        try {
+            $extractionResult = $codeExtractor->extract($capturedImage, null);
+            $extractionMs = (hrtime(true) - $extractionStart) / 1_000_000;
+
+            $validationStart = hrtime(true);
+            $validationReport = $orderValidator->validate($extractionResult, null);
+            $validationMs = (hrtime(true) - $validationStart) / 1_000_000;
+        } catch (OrderCodeNotFoundException | NoProductsDetectedException | DecoderExecutionException $e) {
+            $extractionMs = (hrtime(true) - $extractionStart) / 1_000_000;
+            $errorMessage = $e->getMessage();
+        }
+
+        $totalMs = (hrtime(true) - $startTime) / 1_000_000;
+
+        $timings = new StageTimings(
+            captureMs: $captureMs,
+            cropMs: 0.0,
+            zbarMs: 0.0,
+            aiMs: 0.0,
+            validationMs: $validationMs,
+            totalMs: $totalMs,
+            extractionMs: $extractionMs,
+        );
+
+        $auditLog = $this->auditLogFactory->create(
+            image: $capturedImage,
+            extraction: $extractionResult,
+            validation: $validationReport,
+            timings: $timings,
+            errorMessage: $errorMessage,
+        );
+
+        $auditLogger->log($auditLog);
+
+        return new PipelineExecutionResult(
+            capturedImage: $capturedImage,
+            extractionResult: $extractionResult,
+            validationReport: $validationReport,
+            auditLog: $auditLog,
+            errorMessage: $errorMessage,
+            isSuccess: $validationReport?->isValid === true,
+        );
+    }
+
+    /**
+     * @return array{
+     *     imageSource: ImageSourceInterface,
+     *     codeExtractor: CodeExtractorInterface,
+     *     orderValidator: OrderValidatorInterface,
+     *     auditLogger: AuditLoggerInterface
+     * }
+     */
+    private function buildServices(string $configDir): array
+    {
+        $projectRoot = dirname(__DIR__, 2);
+
+        $configPathPrefix = rtrim($configDir, '/');
+        $devicesConfigPath = $configPathPrefix . '/devices.json';
+        $extractionConfigPath = $configPathPrefix . '/extraction.json';
+        $loggingConfigPath = $configPathPrefix . '/logging.json';
+        $ordersConfigPath = $configPathPrefix . '/orders.json';
+
+        if (!file_exists($loggingConfigPath)) {
+            $loggingConfigPath = $projectRoot . '/config/logging.json';
+        }
+
+        if (!file_exists($ordersConfigPath)) {
+            $ordersConfigPath = $projectRoot . '/tests/fixtures/orders.json';
+        }
+
+        $loggingConfig = LoggingConfig::fromFile($loggingConfigPath);
+
+        if (!str_starts_with($loggingConfig->filePath, '/')) {
+            $loggingConfig = $loggingConfig->withFilePath(
+                $projectRoot . '/' . ltrim($loggingConfig->filePath, '/')
+            );
+        }
+
+        $imageSource = ImageSourceFactory::fromConfigFile($devicesConfigPath, $projectRoot);
+        $codeExtractor = ExtractionFactory::fromConfigFile($extractionConfigPath);
+
+        $orderRepository = new JsonOrderRepository($ordersConfigPath);
+        $orderValidator = new OrderValidator($orderRepository);
+
+        $auditLogger = $loggingConfig->enabled
+            ? new JsonLinesAuditLogger($loggingConfig)
+            : new NullAuditLogger();
+
+        return [
+            'imageSource' => $imageSource,
+            'codeExtractor' => $codeExtractor,
+            'orderValidator' => $orderValidator,
+            'auditLogger' => $auditLogger,
+        ];
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -215,7 +379,6 @@ final class ProcessCaptureCommand extends Command
                 'symbology' => $extraction->rawOrderCode->symbology,
                 'data' => $extraction->rawOrderCode->data,
             ] : null,
-            'ai_invoked' => $extraction?->aiInvoked ?? false,
             'products' => array_map(static fn ($p) => [
                 'sku' => $p->sku,
                 'batch_or_serial' => $p->batchOrSerial,
@@ -225,7 +388,7 @@ final class ProcessCaptureCommand extends Command
                     'symbology' => $c->symbology,
                     'data' => $c->data,
                 ], $p->rawCodes),
-            ], $extraction?->products ?? []),
+            ], $result->validationReport?->extractedProducts ?? []),
             'is_success' => $result->isSuccess,
             'error_message' => $result->errorMessage,
             'status' => $result->validationReport?->status->value ?? 'extraction_failed',

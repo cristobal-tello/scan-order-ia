@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace ScanOrderIa\Telemetry;
 
 use ScanOrderIa\Capture\CapturedImage;
-use ScanOrderIa\Extraction\DmtxBarcodeDecoder;
 use ScanOrderIa\Extraction\ExtractedProduct;
 use ScanOrderIa\Extraction\ExtractionResult;
 use ScanOrderIa\Validation\DiscrepancyType;
@@ -28,9 +27,8 @@ final class CaptureAuditLogFactory
         ?ValidationReport $validation,
         StageTimings $timings,
         ?string $errorMessage,
-        ?string $aiModel = null,
     ): CaptureAuditLog {
-        $products = $extraction?->products ?? [];
+        $products = $validation?->extractedProducts ?? [];
         $consolidatedCount = ($extraction !== null ? 1 : 0) + count($products);
         $deterministicCount = $extraction !== null ? 1 : 0;
 
@@ -59,13 +57,11 @@ final class CaptureAuditLogFactory
             productSuccessRate: $validation !== null
                 ? $this->metrics->percentage($validation->matchedUnits, $validation->expectedUnits)
                 : 0.0,
-            aiInvoked: $extraction?->aiInvoked ?? false,
             visualFallbackUsed: $this->hasVisualFallback($products),
             barcodes: $this->mapBarcodes($extraction),
             products: $this->mapProducts($extraction, $validation),
             timings: $timings,
             attributeCompletenessRate: $this->attributeCompletenessRate($products),
-            aiModel: $aiModel,
             imageWidth: $imageSize !== false ? $imageSize[0] : null,
             imageHeight: $imageSize !== false ? $imageSize[1] : null,
             imageMimeType: $image->mimeType,
@@ -104,26 +100,13 @@ final class CaptureAuditLogFactory
             ),
         ];
 
-        foreach ($extraction->products as $product) {
-            if ($product->rawCodes === []) {
-                $entries[] = new BarcodeAuditEntry(
-                    region: 'products',
-                    symbology: 'AI_VISUAL',
-                    rawValue: $product->sku,
-                    source: 'ai_visual',
-                );
-
-                continue;
-            }
-
-            foreach ($product->rawCodes as $code) {
-                $entries[] = new BarcodeAuditEntry(
-                    region: 'products',
-                    symbology: $code->symbology,
-                    rawValue: $code->data,
-                    source: self::sourceForSymbology($code->symbology),
-                );
-            }
+        foreach ($extraction->productCodes as $code) {
+            $entries[] = new BarcodeAuditEntry(
+                region: 'products',
+                symbology: $code->symbology,
+                rawValue: $code->data,
+                source: self::sourceForSymbology($code->symbology),
+            );
         }
 
         return $entries;
@@ -131,7 +114,7 @@ final class CaptureAuditLogFactory
 
     private static function sourceForSymbology(string $symbology): string
     {
-        return $symbology === DmtxBarcodeDecoder::SYMBOLOGY ? 'dmtxread' : 'zbarimg';
+        return 'zxing';
     }
 
     /**
@@ -139,13 +122,13 @@ final class CaptureAuditLogFactory
      */
     private function mapProducts(?ExtractionResult $extraction, ?ValidationReport $validation): array
     {
-        if ($extraction === null) {
+        if ($validation === null) {
             return [];
         }
 
         /** @var array<string, list<ExtractedProduct>> $groups */
         $groups = [];
-        foreach ($extraction->products as $product) {
+        foreach ($validation->extractedProducts as $product) {
             $groups[self::normalize($product->sku)][] = $product;
         }
 

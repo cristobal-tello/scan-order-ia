@@ -6,7 +6,7 @@ namespace ScanOrderIa\Capture;
 
 use ScanOrderIa\Capture\Exception\CaptureException;
 
-final class FilesystemImageSource implements BatchImageSourceInterface
+final class FilesystemImageSource implements ImageSourceInterface
 {
     /**
      * @param string[] $allowedExtensions

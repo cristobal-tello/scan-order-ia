@@ -4,13 +4,8 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Extraction;
 
-final class Gs1DeterministicParser implements SemanticParserInterface
+final class Gs1DeterministicParser
 {
-    public function isAiBacked(): bool
-    {
-        return false;
-    }
-
     /**
      * @param list<RawDecodedCode> $rawCodes
      * @return list<ExtractedProduct>

@@ -3,18 +3,40 @@
 
 declare(strict_types=1);
 
+use ScanOrderIa\Console\ProcessCaptureCommand;
+use Symfony\Component\Console\Application;
+
 require_once __DIR__ . '/../vendor/autoload.php';
 
-if (file_exists(__DIR__ . '/../.env')) {
-    $dotenv = \Dotenv\Dotenv::createUnsafeImmutable(__DIR__ . '/../');
-    $dotenv->safeLoad();
+$configDir = 'config';
+$argv = $_SERVER['argv'] ?? [];
+foreach ($argv as $index => $arg) {
+    if (!is_string($arg)) {
+        continue;
+    }
+
+    if ($arg === '--config-dir' || $arg === '-c') {
+        $next = $argv[$index + 1] ?? null;
+        if (is_string($next)) {
+            $configDir = $next;
+        }
+        break;
+    }
+
+    if (str_starts_with($arg, '--config-dir=')) {
+        $configDir = substr($arg, strlen('--config-dir='));
+        break;
+    }
+
+    if (str_starts_with($arg, '-c') && strlen($arg) > 2) {
+        $value = substr($arg, 2);
+        $configDir = str_starts_with($value, '=') ? substr($value, 1) : $value;
+        break;
+    }
 }
 
-use Symfony\Component\Console\Application;
-use ScanOrderIa\Console\ProcessCaptureCommand;
-
 $application = new Application('Scan Order IA CLI', '1.0.0');
-$application->add(new ProcessCaptureCommand());
+$application->add(new ProcessCaptureCommand(configDir: $configDir));
 
 try {
     $exitCode = $application->run();

@@ -7,14 +7,13 @@ namespace ScanOrderIa\Extraction;
 final class ExtractionResult
 {
     /**
-     * @param list<ExtractedProduct> $products
+     * @param list<RawDecodedCode> $productCodes Raw decoded product codes (order code excluded).
      */
     public function __construct(
         public readonly string $orderNumber,
         public readonly RawDecodedCode $rawOrderCode,
-        public readonly array $products,
+        public readonly array $productCodes,
         public readonly \DateTimeImmutable $extractedAt,
-        public readonly bool $aiInvoked = false,
     ) {
     }
 }

@@ -22,6 +22,11 @@ final class CameraImageSource implements ImageSourceInterface
         return $this->deviceName;
     }
 
+    public function listImages(): array
+    {
+        return [];
+    }
+
     public function capture(?string $imagePath = null): CapturedImage
     {
         $driver = $this->config['driver'] ?? 'unknown';

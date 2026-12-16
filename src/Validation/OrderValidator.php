@@ -6,11 +6,13 @@ namespace ScanOrderIa\Validation;
 
 use ScanOrderIa\Extraction\ExtractedProduct;
 use ScanOrderIa\Extraction\ExtractionResult;
+use ScanOrderIa\Extraction\Gs1DeterministicParser;
 
 final class OrderValidator implements OrderValidatorInterface
 {
     public function __construct(
         private readonly OrderRepositoryInterface $orderRepository,
+        private readonly Gs1DeterministicParser $productParser = new Gs1DeterministicParser(),
     ) {
     }
 
@@ -21,12 +23,18 @@ final class OrderValidator implements OrderValidatorInterface
         $referenceDate ??= new \DateTimeImmutable();
         $referenceDay = $referenceDate->format('Y-m-d');
 
+        // Parse raw codes into structured products
+        $products = $this->productParser->parseProducts($extractionResult->productCodes, '');
+        if ($products === []) {
+            $products = self::rawProducts($extractionResult);
+        }
+
         $order = $this->orderRepository->findByOrderNumber($extractionResult->orderNumber);
 
         if ($order === null) {
             return new ValidationReport(
                 orderNumber: $extractionResult->orderNumber,
-                extractedProducts: $extractionResult->products,
+                extractedProducts: $products,
                 discrepancies: [
                     new ValidationDiscrepancy(
                         type: DiscrepancyType::ORDER_NOT_FOUND,
@@ -41,7 +49,7 @@ final class OrderValidator implements OrderValidatorInterface
 
         /** @var array<string, list<ExtractedProduct>> $detectedBySku */
         $detectedBySku = [];
-        foreach ($extractionResult->products as $product) {
+        foreach ($products as $product) {
             $detectedBySku[SkuNormalizer::normalize($product->sku)][] = $product;
         }
 
@@ -118,12 +126,23 @@ final class OrderValidator implements OrderValidatorInterface
 
         return new ValidationReport(
             orderNumber: $order->orderNumber,
-            extractedProducts: $extractionResult->products,
+            extractedProducts: $products,
             discrepancies: $discrepancies,
             validatedAt: new \DateTimeImmutable(),
             expectedUnits: $expectedUnits,
             matchedUnits: $matchedUnits,
             expectedOrder: $order,
+        );
+    }
+
+    /**
+     * @return list<ExtractedProduct>
+     */
+    private static function rawProducts(ExtractionResult $extractionResult): array
+    {
+        return array_map(
+            static fn ($code) => new ExtractedProduct(sku: $code->data, rawCodes: [$code]),
+            $extractionResult->productCodes,
         );
     }
 
