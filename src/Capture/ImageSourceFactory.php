@@ -55,6 +55,17 @@ final class ImageSourceFactory
             throw new ConfigurationException(sprintf("Invalid driver type for device '%s'.", $activeDevice));
         }
 
+        $supportedDrivers = ['filesystem', 'v4l2', 'http_snapshot'];
+
+        if (!in_array($driver, $supportedDrivers, true)) {
+            throw new ConfigurationException(sprintf(
+                "Unsupported driver '%s' for device '%s'. Supported drivers: %s.",
+                $driver,
+                $activeDevice,
+                implode(', ', $supportedDrivers),
+            ));
+        }
+
         if ($driver === 'filesystem') {
             $inputDir = $deviceConfig['input_directory'] ?? 'tests/fixtures/samples';
             /** @var mixed $extensions */

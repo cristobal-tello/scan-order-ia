@@ -29,12 +29,12 @@ final class FilesystemImageSource implements ImageSourceInterface
     public function listImages(): array
     {
         $resolvedDir = $this->inputDirectory;
-        if (!is_dir($resolvedDir)) {
-            $resolvedDir = rtrim(getcwd() ?: '.', '/') . '/' . ltrim($this->inputDirectory, '/');
+        if (!is_dir($resolvedDir) && !str_starts_with($this->inputDirectory, '/')) {
+            $resolvedDir = rtrim(getcwd() ?: '.', '/') . '/' . $this->inputDirectory;
         }
 
-        if (!is_dir($resolvedDir)) {
-            throw new CaptureException(sprintf('Input directory does not exist or is not a directory: %s', $this->inputDirectory));
+        if (!is_dir($resolvedDir) || !is_readable($resolvedDir)) {
+            throw new CaptureException(sprintf('Input directory does not exist or is not readable: %s', $this->inputDirectory));
         }
 
         $files = [];
@@ -66,10 +66,12 @@ final class FilesystemImageSource implements ImageSourceInterface
                     $imagePath,
                     rtrim(getcwd() ?: '.', '/') . '/' . $imagePath,
                 ]
-                : [
-                    $imagePath,
-                    rtrim(getcwd() ?: '.', '/') . '/' . ltrim($imagePath, '/'),
-                ];
+                : (str_starts_with($imagePath, '/')
+                    ? [$imagePath]
+                    : [
+                        $imagePath,
+                        rtrim(getcwd() ?: '.', '/') . '/' . $imagePath,
+                    ]);
 
             $resolvedPath = null;
             foreach ($candidates as $candidate) {
