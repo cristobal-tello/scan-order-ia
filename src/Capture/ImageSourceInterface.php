@@ -8,5 +8,10 @@ interface ImageSourceInterface
 {
     public function capture(?string $imagePath = null): CapturedImage;
 
+    /**
+     * @return list<string>
+     */
+    public function listImages(): array;
+
     public function getDeviceName(): string;
 }

@@ -1,64 +1,74 @@
-# Especificación 002: Extracción Híbrida de Códigos (ROI + zbarimg + IA)
+# Especificación 002: Extracción de Códigos (ZXing-C++)
 
-- **Estado:** Borrador / Lista para implementar
+- **Estado:** Implementado / Verificado en modo offline. 9/9 muestras extraen código de pedido.
 - **Fase:** 2
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** `ScanOrderIa\Capture\CapturedImage` (Spec 001)
 
 ## 1. Objetivo
-Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos QR presentes en una captura de encuadre fijo (`CapturedImage`), separando el código de barras del número de pedido (esquina superior derecha) de los códigos asociados a los productos (columna izquierda de arriba hacia abajo) mediante un flujo híbrido que prioriza librerías deterministas (Imagick + zbarimg) y emplea IA (Gemini) para normalización semántica, agrupación espacial y respaldo visual.
+Detectar y decodificar los códigos permitidos presentes en una captura de encuadre fijo (`CapturedImage`) correspondiente a material óptico (cajas de lentillas, cajas de soluciones de mantenimiento, estuches para guardar lentillas, etc.): el código de pedido (`CODE-39` en el cuadrante superior derecho con prefijo de año) y los códigos de producto `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128`, devolviendo los códigos crudos de producto para que la capa de validación los interprete.
+
+> **Nomenclatura:** el cliente llama «QR» a los códigos 2D de las cajas, pero en realidad son **Data Matrix**. La documentación usa «Data Matrix» para referirse a ellos.
+
+> **Regla de simbologías (obligatoria):** solo se decodifican `CODE-39` (exclusivamente para el número de pedido), `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` (para productos). QR, UPC y cualquier otra simbología están **prohibidos**: no se solicitan al decodificador, no se aceptan como códigos de producto y nunca aparecen en `productCodes`.
+
+> **Invariante de proximidad:** en cada caja de producto, el `DataMatrix` y el `EAN` están siempre físicamente próximos entre sí. Esta proximidad es la base de la asociación espacial entre el GTIN del `EAN` y el lote/caducidad del `DataMatrix` cuando este no incluye `(01)`.
 
 ## 2. Requisitos Funcionales
-1. **Recorte por Regiones de Interés (ROI) configurables (`config/extraction.json`):**
-   - El sistema debe definir mediante coordenadas porcentuales (`x`, `y`, `width`, `height` en rango `0.0` a `1.0`) dos zonas obligatorias:
-     - `order_region`: Cuadrante superior derecho (contiene exclusivamente un código de barras 1D con el número de pedido).
-     - `products_region`: Franja izquierda de arriba hacia abajo (contiene los códigos 1D y/o QR de los productos).
-   - Nunca se deben hardcodear coordenadas en píxeles en el dominio.
-2. **Decodificación determinista (`zbarimg`):**
-   - Sobre cada recorte generado se ejecutará `zbarimg` para obtener la simbología (`CODE-128`, `EAN-13`, `QR-Code`, etc.), el valor textual crudo exacto y las coordenadas relativas de detección dentro de la imagen.
-   - En `order_region`, la extracción del número de pedido es estrictamente determinista vía `zbarimg` (debe ser un código de barras 1D; nunca un QR).
-   - En `products_region`, las coordenadas verticales (`Y`) de cada código detectado permitirán agrupar códigos cercanos verticalmente que pertenezcan a un mismo producto (ya que un producto puede tener un código de barras, un QR o ambos) y mantener el orden de lectura de arriba hacia abajo.
-3. **Normalización semántica y respaldo visual mediante IA (`fallback_only`):**
-   - El comportamiento de la IA se controla mediante el flag booleano `ai.fallback_only` en `config/extraction.json`:
-     - **`fallback_only: false`** (Modo híbrido completo - por defecto): Siempre envía los resultados crudos de `zbarimg` (`$rawCodes`) junto con la imagen recortada de `products_region` al proveedor de IA para normalizar tramas (GS1-128, JSON, URLs, texto delimitado), consolidar pares Barras+QR y rescatar visualmente cualquier código que `zbarimg` no haya podido decodificar.
-     - **`fallback_only: true`** (Modo bajo demanda): Si `zbarimg` decodifica códigos simples/directos sin ambigüedad, un parser local determinista construye los `ExtractedProduct` sin consumir tokens de IA. La llamada a IA se dispara únicamente cuando `zbarimg` devuelve `[]` (respaldo visual total) o cuando las cadenas crudas requieren interpretación semántica compleja.
-   - **Regla de Respaldo Visual ante fallo de `zbarimg`:** Si `zbarimg` devuelve una lista vacía (`[]`) en `products_region`, el extractor no debe abortar inmediatamente; debe invocar `SemanticParserInterface::parseProducts([], $productsRegionImagePath)` para que la IA analice visualmente la imagen recortada. Solo si tanto `zbarimg` como la IA devuelven cero productos se lanzará `NoProductsDetectedException`.
-4. **Campos obligatorios y opcionales por producto:**
-   - **Obligatorios:** `sku` (identificador de artículo), `rawCodes` (lista de cadenas crudas asociadas a ese producto; puede ser vacía `[]` si el producto fue rescatado exclusivamente por lectura visual de IA).
-   - **Opcionales (extraer si están presentes en alguno de los códigos o etiquetas del producto, `null` si no existen):**
-     - `batchOrSerial`: Número de lote o número de serie.
+1. **Identificación del código de pedido:**
+   - El número de pedido se encuentra en un código de barras con simbología `CODE-39` ubicado aproximadamente en el cuadrante superior derecho (región `order_region` calibrada en `config/extraction.json`: `x: 0.40, y: 0.0, width: 0.60, height: 0.50`).
+   - Su valor debe comenzar por las 2 últimas cifras del año en curso (ej. `26` en 2026, `27` en 2027). Durante una ventana de transición configurable al inicio de cada año (`transition_days_into_new_year: 30`), se aceptarán también códigos que comiencen por las 2 últimas cifras del año anterior para cubrir pedidos generados en los días previos al cambio de año.
+   - **Selección:** Se toma el primer `CODE-39` cuyo valor empiece por el prefijo de año esperado. Si existen dos códigos `CODE-39` válidos distintos, se elige el primero (limitación documentada de la PoC). Si no hay ninguno válido, se lanza `OrderCodeNotFoundException`.
+   - **Exclusión:** Todo código detectado en la imagen cuyo `data` coincida exactamente con el número de pedido validado se descarta de la lista de códigos de producto.
+2. **Códigos de producto en cualquier cuadrante:**
+   - Solo se admiten como códigos de producto las simbologías `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128`; pueden aparecer en cualquiera de los cuatro cuadrantes (arriba-izquierda, arriba-derecha, abajo-izquierda o abajo-derecha), excluyendo el código de pedido validado.
+   - En cada producto, el `DataMatrix` y el `EAN` están siempre próximos entre sí (misma caja). Esta proximidad permite asociarlos espacialmente en la validación sin depender de que el `DataMatrix` incluya `(01)`.
+   - `CodeExtractor` no interpreta ni agrupa los códigos de producto: devuelve la lista cruda `productCodes` (`list<RawDecodedCode>`). La normalización GS1 y la construcción de `ExtractedProduct` se realizan en `OrderValidator` (Spec 003).
+   - `CodeExtractor` filtra cualquier simbología fuera de `DataMatrix`/`EAN`/`CODE-128`, aplica el filtro `isProductCode` para excluir códigos `CODE-128` que no sean GTIN válidos ni element strings GS1 parseables (ej. etiquetas de envío/tracking como `PS6DQH9800113390146020B`; solo se aceptan códigos `CODE-128` con contenido GTIN válido o GS1) y aplica `removeSubstringCodes()` para eliminar códigos cuyo `data` sea subcadena estricta de otro código (ej. un EAN-13 que aparece dentro de un DataMatrix GS1). Códigos con `data` idénticos (misma longitud) nunca se eliminan por este filtro, preservando códigos duplicados procedentes de cajas físicas distintas.
+3. **Decodificación determinista (ZXing-C++ vía Python):**
+   - `ZxingBarcodeDecoder` ejecuta `python3 bin/zxing-decode.py <imagen>` con un timeout configurable (`decoder.timeout_seconds`, por defecto `30`). El script usa `zxing-cpp` (Python bindings) limitado a las simbologías permitidas: `DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128` y `CODE-39` (este último solo para el pedido). Cualquier otro formato (QR, UPC, etc.) se rechaza con error. Devuelve JSON: `[{"symbology": "...", "data": "...", "position": [{"x": int, "y": int}, ...]}]`.
+   - Admite `--formats` para restringir simbologías permitidas y `--preprocess` para ejecutar dos pasadas en paralelo y fusionar resultados con deduplicación position-aware por `(symbology, data)`: códigos con idénticos `(symbology, data)` se conservan si la distancia entre sus centros de polígono excede el tamaño del código (ancho del bounding box), preservando códigos idénticos de cajas físicas distintas. Las pasadas son: (0) imagen original y (1) umbral adaptativo rápido con PIL (`BoxBlur` radio 40 + `ImageChops.subtract` offset 128). La imagen se normaliza a RGB antes de aplicar filtros PIL, evitando fallos con entradas RGBA. El preprocesado se usa tanto para el recorte de pedido como para la imagen completa y recupera códigos en capturas de bajo contraste o iluminación desigual (`sample_004`, `sample_007`, `sample_008`, `sample_009`).
+   - `centerY` de cada código es siempre `0` (mantenido por compatibilidad). El campo `position` de `RawDecodedCode` contiene las coordenadas de las esquinas del polígono reportadas por ZXing.
+   - Para el recorte de `order_region` se usa `ImageCropperInterface` con Imagick.
+4. **Parser GS1 determinista (en `OrderValidator`):**
+   - `Gs1ElementStringParser` reconoce formatos entre paréntesis (`(01)...(10)...`), concatenados con separador GS (`\x1D`) y prefijos de identificador de simbología (`]d2`, `]Q3`, etc.). Normaliza GTIN a 14 dígitos y fechas `YYMMDD` a `YYYY-MM-DD` (siglo 2000-2099, día `00` -> `01`). Soporta AI 13 (fecha de envasado) y AI 15 (fecha de consumo preferente). `Gs1DeterministicParser` agrupa los códigos por GTIN y asocia EAN planos al GTIN ya detectado; nunca interpreta simbologías prohibidas como QR. `findMergeIndex` realiza una comprobación de separación física: cuando GTIN+batch+serial coinciden, verifica que los códigos no estén físicamente separados (distancia entre centros de polígono vs. ancho del código) antes de fusionarlos, evitando que cajas idénticas colapsen en un solo producto.
+     - **Promoción de GTIN:** los GTINs válidos independientes (ej. EAN-13 sin envoltorio GS1) se promueven a objetos `gs1Entry` para que códigos DataMatrix sin AI `(01)` puedan emparejarse con ellos.
+     - **Emparejamiento por proximidad espacial:** cuando un DataMatrix tiene lote/caducidad pero no GTIN, `findClosestUnpairedGtinEntry` calcula la distancia euclidiana entre los centros de los polígonos de los códigos (a partir de los datos de `position`) para emparejarlo con la entrada GTIN no emparejada más cercana. Si los datos de posición no están disponibles, se recurre al emparejamiento por orden de aparición.
+   - **`Gs1ParsedData`** (DTO `final class` con propiedades `readonly`): resultado de parsear un element string GS1 con `Gs1ElementStringParser`.
+     - `public ?string $gtin` (GTIN normalizado a 14 dígitos o `null`)
+     - `public ?string $batch` (Lote o `null`)
+     - `public ?string $manufacturingDate` (AI 11, formato `YYYY-MM-DD` o `null`)
+     - `public ?string $expirationDate` (AI 17, formato `YYYY-MM-DD` o `null`)
+     - `public ?string $serialNumber` (AI 21 o `null`)
+     - `public ?string $packagingDate` (AI 13, fecha de envasado, formato `YYYY-MM-DD` o `null`)
+     - `public ?string $bestBeforeDate` (AI 15, fecha de consumo preferente, formato `YYYY-MM-DD` o `null`)
+5. **Campos por producto (dominio óptico):**
+   - **Obligatorios:** `sku` (identificador de artículo), `rawCodes` (lista de códigos crudos asociados; puede ser vacía `[]`).
+   - **Opcionales (`null` si no constan):**
+     - `batchOrSerial`: Número de lote o serie.
      - `manufacturingDate`: Fecha de fabricación normalizada en formato ISO-8601 (`YYYY-MM-DD`).
      - `expirationDate`: Fecha de caducidad normalizada en formato ISO-8601 (`YYYY-MM-DD`).
-     - `extraAttributes`: Mapa clave-valor (`array<string, string|int|float|bool>`) para cualquier otro dato codificado relevante (peso, variante, cantidad, proveedor, origen de lectura visual, etc.).
+     - `packagingDate`: Fecha de envasado normalizada en formato ISO-8601 (`YYYY-MM-DD`), derivada de AI 13.
+     - `bestBeforeDate`: Fecha de consumo preferente normalizada en formato ISO-8601 (`YYYY-MM-DD`), derivada de AI 15.
+     - `extraAttributes`: Mapa clave-valor (`array<string, scalar>`) con otros datos relevantes.
 
 ## 3. Contrato Técnico (Interfaces, Config y DTOs)
 
 ### 3.1. Esquema de Configuración (`config/extraction.json`)
 ```json
 {
-    "roi": {
-        "order_region": {
-            "x": 0.55,
-            "y": 0.0,
-            "width": 0.45,
-            "height": 0.25
-        },
-        "products_region": {
-            "x": 0.0,
-            "y": 0.0,
-            "width": 0.55,
-            "height": 1.0
-        }
+    "order_region": {
+        "x": 0.40,
+        "y": 0.0,
+        "width": 0.60,
+        "height": 0.50
+    },
+    "order_barcode": {
+        "symbology": "CODE-39",
+        "year_prefix_digits": 2,
+        "transition_days_into_new_year": 30
     },
     "decoder": {
-        "binary": "zbarimg",
-        "timeout_seconds": 10
-    },
-    "ai": {
-        "provider": "gemini",
-        "model": "gemini-2.5-flash",
-        "fallback_only": false,
-        "temperature": 0.0,
         "timeout_seconds": 30
     }
 }
@@ -66,92 +76,77 @@ Detectar, decodificar y estructurar todos los códigos de barras 1D y códigos Q
 
 ### 3.2. Contratos PHP (namespace `ScanOrderIa\Extraction`)
 
-**`BoundingBox`** (Value Object `final readonly`):
+> **Nota PHP 8.1:** Todos los DTOs y Value Objects se declaran como `final class` con propiedades `readonly` en el constructor (no `final readonly class`, que requiere PHP 8.2).
+
+**`BoundingBox`** (Value Object `final class` con propiedades `readonly`):
 - `public float $x`
 - `public float $y`
 - `public float $width`
 - `public float $height`
 
-**`RawDecodedCode`** (DTO `final readonly`):
-- `public string $symbology` (Ej. `"QR-Code"`, `"CODE-128"`)
+**`RawDecodedCode`** (DTO `final class` con propiedades `readonly`):
+- `public string $symbology` (Solo `"DataMatrix"`, `"EAN-13"`, `"EAN-8"`, `"CODE-128"` para productos; `"CODE-39"` para el pedido. Simbologías prohibidas como `"QRCode"` nunca deben aparecer)
 - `public string $data` (Cadena exacta decodificada)
-- `public int $centerY` (Posición vertical relativa para ordenación top-to-bottom)
+- `public int $centerY` (Siempre `0`; mantenido por compatibilidad)
+- `public ?array $position` (Coordenadas de las esquinas del código detectado, `null` si el decodificador no las reporta. Formato: `['topLeft' => ['x' => int, 'y' => int], 'topRight' => ['x' => int, 'y' => int], 'bottomRight' => ['x' => int, 'y' => int], 'bottomLeft' => ['x' => int, 'y' => int]]` con las esquinas del polígono devuelto por ZXing)
 
-**`ExtractedProduct`** (DTO `final readonly`):
+**`ExtractedProduct`** (DTO `final class` con propiedades `readonly`):
 - `public string $sku`
 - `public ?string $batchOrSerial`
 - `public ?string $manufacturingDate` (Formato `YYYY-MM-DD` o `null`)
 - `public ?string $expirationDate` (Formato `YYYY-MM-DD` o `null`)
+- `public ?string $packagingDate` (Fecha de envasado, formato `YYYY-MM-DD` o `null`, derivada de AI 13)
+- `public ?string $bestBeforeDate` (Fecha de consumo preferente, formato `YYYY-MM-DD` o `null`, derivada de AI 15)
 - `public array $rawCodes` (`list<RawDecodedCode>`)
 - `public array $extraAttributes` (`array<string, scalar>`)
 
-**`ExtractionResult`** (DTO `final readonly`):
+**`ExtractionResult`** (DTO `final class` con propiedades `readonly`):
 - `public string $orderNumber`
 - `public RawDecodedCode $rawOrderCode`
-- `public array $products` (`list<ExtractedProduct>`)
+- `public array $productCodes` (`list<RawDecodedCode>`, códigos crudos de producto; excluye el código de pedido)
 - `public \DateTimeImmutable $extractedAt`
 
 **`ImageCropperInterface`:**
 - `public function crop(string $imagePath, BoundingBox $region): string;` (Devuelve ruta a imagen temporal recortada).
 
 **`BarcodeDecoderInterface`:**
-- `public function decode(string $imagePath): array;` (Devuelve `list<RawDecodedCode>`).
+- `public function decode(string $imagePath, ?array $formats = null, bool $preprocess = false): array;` (Devuelve `list<RawDecodedCode>`. La deduplicación es position-aware y se realiza en el script Python (`bin/zxing-decode.py`), no en PHP: códigos con idénticos `(symbology, data)` se conservan si la distancia entre sus centros excede el tamaño del código, preservando códigos idénticos de cajas físicas distintas. `$formats` es una lista de simbologías permitidas (`DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128`, `CODE-39`) o `null` para todas las permitidas; las simbologías prohibidas se rechazan. `$preprocess` activa la pasada de umbral adaptativo).
+- Implementación única: `ZxingBarcodeDecoder`.
 
-**`SemanticParserInterface`:**
-- `public function parseProducts(array $rawCodes, string $productsRegionImagePath): array;` (Recibe `list<RawDecodedCode>` —posiblemente vacía— y la ruta al recorte de productos; devuelve `list<ExtractedProduct>`).
+**`ZxingBarcodeDecoder`:**
+- Ejecuta `python3 bin/zxing-decode.py <imagen>` con timeout configurable, añadiendo `--formats` y `--preprocess` según los parámetros.
+- El script Python usa `zxingcpp.read_barcodes()` limitado a `DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128` y `CODE-39`, y devuelve JSON. Los formatos QR, UPC y demás están prohibidos y provocan error si se solicitan. El script devuelve datos de posición (`position`) para cada código detectado, con las coordenadas de las esquinas del polígono reportadas por ZXing.
+- Normaliza las simbologías de ZXing a las convenciones del proyecto (`"Code 39"` -> `"CODE-39"`, `"Data Matrix"` -> `"DataMatrix"`, etc.).
+- Devuelve `RawDecodedCode` con `centerY = 0` y `position` con las coordenadas de las esquinas cuando están disponibles.
+
+**`OrderCodeValidator`:**
+- `public function requiredSymbology(): string;` (devuelve la simbología configurada para el código de pedido).
+- `public function findOrderCode(array $codes, ?\DateTimeImmutable $referenceDate = null): RawDecodedCode;`
+- Busca el primer código con la simbología configurada (`CODE-39`) cuyo prefijo coincida con el año de referencia o, dentro de la ventana de transición, con el año anterior. Si no existe, lanza `OrderCodeNotFoundException`.
 
 **`CodeExtractorInterface`:**
-- `public function extract(CapturedImage $image): ExtractionResult;`
+- `public function extract(CapturedImage $image, ?\DateTimeImmutable $referenceDate = null): ExtractionResult;`
 
-## 4. Esquema JSON de Respuesta de IA (Structured Output)
-La implementación de `SemanticParserInterface` debe forzar al modelo de IA a responder estrictamente bajo este contrato JSON:
+**`CodeExtractor`:**
+- Constructor: `ImageCropperInterface $cropper`, `BarcodeDecoderInterface $decoder`, `OrderCodeValidator $orderValidator`, `BoundingBox $orderRegion`.
+- Flujo: recorta `orderRegion` y decodifica con `decoder` restringido a la simbología del pedido (`CODE-39`) y con preprocesado -> `OrderCodeValidator::findOrderCode()` -> decodifica la imagen completa con `decoder`, restringida exclusivamente a `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` y con preprocesado -> excluye de `productCodes` todo código cuyo `data` coincida con el del pedido y cualquier simbología no permitida -> aplica `isProductCode()` para filtrar códigos `CODE-128` que no sean GTIN válidos ni element strings GS1 parseables -> aplica `removeSubstringCodes()` -> devuelve `ExtractionResult`.
+- Limpia los temporales generados en un bloque `finally`.
 
-```json
-{
-  "type": "object",
-  "required": ["products"],
-  "properties": {
-    "products": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["sku", "batch_or_serial", "manufacturing_date", "expiration_date", "matched_raw_values", "extra_attributes"],
-        "properties": {
-          "sku": { "type": "string" },
-          "batch_or_serial": { "type": ["string", "null"] },
-          "manufacturing_date": { "type": ["string", "null"], "description": "ISO 8601 YYYY-MM-DD" },
-          "expiration_date": { "type": ["string", "null"], "description": "ISO 8601 YYYY-MM-DD" },
-          "matched_raw_values": {
-            "type": "array",
-            "items": { "type": "string" },
-            "description": "Cadenas crudas de zbarimg asociadas a este producto, o vacío si se extrajo visualmente"
-          },
-          "extra_attributes": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-## 5. Manejo de Errores y Casos Borde
+## 4. Manejo de Errores y Casos Borde
 - **Excepciones de dominio** bajo `ScanOrderIa\Extraction\Exception`:
-  - `OrderCodeNotFoundException`: No se detecta ningún código de barras en `order_region`, o el código detectado es un QR en lugar de un código de barras 1D.
-  - `NoProductsDetectedException`: Ni `zbarimg` ni el respaldo visual de IA (`SemanticParserInterface`) logran identificar ningún producto en `products_region`.
-  - `DecoderExecutionException`: Error al invocar `zbarimg` o tiempo de espera agotado.
-  - `AiParsingException`: Error de red/API con el proveedor de IA, timeout o respuesta que no cumple el JSON Schema esperado.
-- **Limpieza de temporales:** Los recortes generados en disco durante `extract()` deben eliminarse en un bloque `finally` antes de retornar o lanzar excepción.
+  - `OrderCodeNotFoundException`: No existe un código `CODE-39` válido en `order_region` o su prefijo no coincide con el año en curso (ni con el año anterior dentro de la ventana de transición configurada).
+  - `DecoderExecutionException`: Fallo de ejecución o timeout de `bin/zxing-decode.py`.
+  - `InvalidConfigException`: Configuración inválida de `config/extraction.json`.
+- **Limpieza de temporales:** Cualquier recorte temporal generado en disco debe borrarse en un bloque `finally`.
+- **Lista de códigos de producto vacía:** No es un error en Extracción; `CodeExtractor` devuelve `productCodes: []` y la validación decide el resultado.
+- **Limitación PoC:** Si existen dos códigos `CODE-39` válidos con prefijo de año correcto en `order_region`, se selecciona el primero.
 
-## 6. Criterios de Aceptación (Tests obligatorios)
-1. **Validación de ROI (`ImageCropper`):** Dado una imagen de 1000x1000 y un `BoundingBox(0.55, 0.0, 0.45, 0.25)`, genera un recorte exacto de 450x250 píxeles.
-2. **Rechazo de QR en zona de pedido:** Si `order_region` contiene únicamente un código con simbología `QR-Code`, el extractor lanza `OrderCodeNotFoundException`.
-3. **Respaldo visual cuando `zbarimg` devuelve `[]`:** Si `BarcodeDecoderInterface::decode()` retorna `[]` en `products_region`, el extractor delega en `SemanticParserInterface::parseProducts([], $cropPath)` y devuelve los productos rescatados visualmente. Si la IA también retorna `[]`, lanza `NoProductsDetectedException`.
-4. **Comportamiento del flag `fallback_only`:**
-   - Con `fallback_only: false`, siempre invoca `SemanticParserInterface`.
-   - Con `fallback_only: true`, omite la llamada a IA si `zbarimg` ya devolvió códigos simples estructurables localmente, y la invoca únicamente si `zbarimg` falla (`[]`) o detecta tramas complejas.
-5. **Agrupación de producto con doble código (Barras + QR):** Cuando un mismo producto presenta un código de barras con el SKU y un QR con lote y fecha de caducidad, `ExtractionResult` consolida ambos en un único `ExtractedProduct` con `rawCodes` conteniendo los 2 códigos.
-6. **Normalización de fechas y atributos:** Cadenas en formato compacto (ej. `261231` o `31/12/2026`) se normalizan a `2026-12-31`, y campos adicionales no estándar se preservan en `extraAttributes`.
-7. **Suite de Regresión sobre muestras reales (`tests/fixtures/samples/`):** Procesando las 3 fotos reales, los `ExtractionResult` generados coinciden al 100% con los ficheros `.json` de referencia.
+## 5. Criterios de Aceptación
+1. **Validación de pedido CODE-39 y prefijo de año:** Acepta `2612345` en 2026; acepta tanto `26...` como `27...` durante los primeros 30 días de 2027 según `transition_days_into_new_year`; rechaza códigos Data Matrix/QR, simbologías no CODE-39 o prefijos fuera de rango lanzando `OrderCodeNotFoundException`.
+2. **Exclusión del código de pedido:** El código de pedido validado no aparece en `ExtractionResult::$productCodes`.
+3. **Deduplicación de subcadenas:** Un código cuyo `data` sea subcadena de otro código (ej. un EAN-13 dentro de un Data Matrix GS1) se elimina con `removeSubstringCodes()`.
+4. **Simbologías permitidas y prohibidas:** El decoder solo devuelve `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` para productos y `CODE-39` para el pedido. Un intento de decodificar QR, UPC o cualquier otra simbología se rechaza; `productCodes` nunca contiene simbologías prohibidas.
+5. **Proximidad DataMatrix-EAN:** En cada producto, el `DataMatrix` y el `EAN` están siempre en la misma caja y próximos entre sí (invariante de dominio, base de la asociación espacial).
+6. **Preprocesado adaptativo:** Un código de pedido o de producto ilegible en la pasada original se recupera con la pasada paralela de umbral adaptativo (ej. `sample_004`, `sample_007`, `sample_008`, `sample_009`).
+7. **Códigos de producto repartidos en distintos cuadrantes:** Se devuelven todos los códigos crudos situados en cualquiera de los 4 cuadrantes, sin interpretarlos.
+6. **Regresión sobre las 9 muestras reales:** `tests/Integration/Extraction/DeterministicRegressionTest.php` verifica 8 muestras (excluye `sample_008`). Las 9 muestras extraen código de pedido; los estados esperados se documentan en `tests/fixtures/ground_truth/README.md`.

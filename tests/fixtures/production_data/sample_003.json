@@ -1,0 +1,54 @@
+{
+  "source": "programa de produccion",
+  "captured_at": "2026-12-15",
+  "anonymized": true,
+  "sample": "sample_003.jpg",
+  "production_result": "valid",
+  "codes": [
+    {
+      "symbology": "CODE-39",
+      "raw": "266578566",
+      "role": "order",
+      "parsed": {
+        "order_number": "266578566",
+        "sku": null,
+        "gtin": null,
+        "batch": null,
+        "manufacturing_date": null,
+        "expiration_date": null,
+        "description": null,
+        "quantity": null
+      }
+    },
+    {
+      "symbology": "DataMatrix",
+      "raw": null,
+      "role": "product",
+      "parsed": {
+        "order_number": null,
+        "sku": "785810729135",
+        "gtin": "785810729135",
+        "batch": "W62034993",
+        "manufacturing_date": "2026-10-05",
+        "expiration_date": "2031-09-03",
+        "description": null,
+        "quantity": 1
+      }
+    },
+    {
+      "symbology": "DataMatrix",
+      "raw": null,
+      "role": "product",
+      "parsed": {
+        "order_number": null,
+        "sku": "785810729128",
+        "gtin": "785810729128",
+        "batch": "W62032459",
+        "manufacturing_date": "2026-09-16",
+        "expiration_date": "2031-08-15",
+        "description": null,
+        "quantity": 1
+      }
+    }
+  ]
+}

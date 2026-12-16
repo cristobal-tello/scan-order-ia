@@ -11,7 +11,7 @@ final class ImageSourceFactory
     /**
      * Creates an ImageSourceInterface based on configuration file path.
      */
-    public static function fromConfigFile(string $configPath): ImageSourceInterface
+    public static function fromConfigFile(string $configPath, ?string $baseDirectory = null): ImageSourceInterface
     {
         if (!file_exists($configPath)) {
             throw new ConfigurationException(sprintf('Devices configuration file not found: %s', $configPath));
@@ -28,13 +28,13 @@ final class ImageSourceFactory
             throw new ConfigurationException(sprintf('Invalid JSON in devices configuration file: %s', $configPath));
         }
 
-        return self::fromConfigArray($data);
+        return self::fromConfigArray($data, $baseDirectory);
     }
 
     /**
      * @param array<string, mixed> $config
      */
-    public static function fromConfigArray(array $config): ImageSourceInterface
+    public static function fromConfigArray(array $config, ?string $baseDirectory = null): ImageSourceInterface
     {
         $activeDevice = $config['active_device'] ?? null;
         if (!is_string($activeDevice) || $activeDevice === '') {
@@ -55,6 +55,17 @@ final class ImageSourceFactory
             throw new ConfigurationException(sprintf("Invalid driver type for device '%s'.", $activeDevice));
         }
 
+        $supportedDrivers = ['filesystem', 'v4l2', 'http_snapshot'];
+
+        if (!in_array($driver, $supportedDrivers, true)) {
+            throw new ConfigurationException(sprintf(
+                "Unsupported driver '%s' for device '%s'. Supported drivers: %s.",
+                $driver,
+                $activeDevice,
+                implode(', ', $supportedDrivers),
+            ));
+        }
+
         if ($driver === 'filesystem') {
             $inputDir = $deviceConfig['input_directory'] ?? 'tests/fixtures/samples';
             /** @var mixed $extensions */
@@ -62,6 +73,10 @@ final class ImageSourceFactory
 
             if (!is_string($inputDir) || !is_array($extensions)) {
                 throw new ConfigurationException(sprintf("Invalid parameters for filesystem device '%s'.", $activeDevice));
+            }
+
+            if ($baseDirectory !== null && !str_starts_with($inputDir, '/')) {
+                $inputDir = rtrim($baseDirectory, '/') . '/' . ltrim($inputDir, '/');
             }
 
             /** @var string[] $stringExtensions */

@@ -1,30 +1,30 @@
 # Especificación 004: Registro de Auditoría y Métricas por Captura (Logging)
 
-- **Estado:** Borrador / Lista para implementar
+- **Estado:** Implementado / Verificado en modo offline.
 - **Fase:** 4
 - **Módulo:** `ScanOrderIa\Telemetry`
 - **Depende de:** `CapturedImage` (Spec 001), `ExtractionResult` (Spec 002), `ValidationReport` (Spec 003)
 
 ## 1. Objetivo
-Registrar por cada fotografía procesada un log estructurado (JSON Lines + salida legible opcional) que cuantifique el porcentaje de éxito en la lectura de códigos de barras/QR, el porcentaje de éxito en la identificación y cuadre de productos, los tiempos de procesamiento por fase y cualquier indicador relevante para evaluar la viabilidad técnica de la Prueba de Concepto (PoC).
+Registrar por cada fotografía procesada un log estructurado (JSON Lines + salida legible opcional) que cuantifique el porcentaje de éxito en la lectura de los códigos permitidos (`CODE-39` para el pedido; `DataMatrix`, `EAN` y `CODE-128` para productos), el porcentaje de éxito en la identificación y cuadre de productos, los tiempos de procesamiento por fase y cualquier indicador relevante para evaluar la viabilidad técnica de la Prueba de Concepto (PoC). QR, UPC y cualquier otra simbología están prohibidos y no deben registrarse como códigos leídos.
 
 ## 2. Requisitos Funcionales
 1. **Generación de un registro único por captura (`CaptureAuditLog`):**
-   - Cada ejecución sobre una imagen debe generar una entrada de log identificada por un `executionId` único (UUID o hash temporal), marca de tiempo ISO-8601, ruta/nombre del archivo de imagen y dispositivo origen.
-2. **Cálculo de porcentajes de éxito (`MetricsCalculator`):**
-   - **Éxito de lectura determinista de códigos (`deterministicReadRate`):** (Códigos leídos por `zbarimg` / Total de códigos consolidados en la captura) * 100. Si no hay códigos, `0.0`.
-   - **Éxito híbrido de lectura de códigos (`hybridReadRate`):** (Total de códigos consolidados tras librería + IA / Total de códigos esperados o detectados) * 100.
-   - **Éxito de identificación de productos (`productIdentificationRate`):** (Productos extraídos válidos / Total de líneas o unidades esperadas en el pedido) * 100. Si el pedido no existe (`ORDER_NOT_FOUND`), este porcentaje se registra como `0.0` (o `null` si no hay pedido de referencia).
-   - **Completitud de metadatos por producto (`attributeCompletenessRate`):** Porcentaje medio de campos opcionales extraídos (`batchOrSerial`, `manufacturingDate`, `expirationDate`) sobre los productos identificados.
+   - Cada ejecución sobre una imagen debe generar una entrada de log identificada por un `executionId` único (hex de 16 bytes aleatorios), marca de tiempo ISO-8601, nombre del archivo de imagen y dispositivo origen.
+2. **Cálculo de porcentajes de éxito (`MetricsCalculator` / `CaptureAuditLogFactory`):**
+   - **Éxito de lectura determinista de códigos (`deterministicBarcodeSuccessRate`):** (1 por la extracción + 1 por cada producto con `rawCodes !== []`) / total de unidades consolidadas * 100. El total consolidado es 1 (extracción) + número de productos extraídos. Si no hay unidades, `0.0`.
+   - **Éxito híbrido de lectura de códigos (`hybridBarcodeSuccessRate`):** total consolidado / total consolidado * 100. En la PoC se aproxima a `100.0` cuando hay al menos una unidad consolidada y `0.0` cuando no hay ninguna.
+   - **Éxito de identificación de productos (`productSuccessRate`):** (`ValidationReport::$matchedUnits` / `ValidationReport::$expectedUnits`) * 100. Si el pedido no existe (`ORDER_NOT_FOUND`) o no hay unidades esperadas, se registra `0.0`.
+   - **Completitud de metadatos por producto (`attributeCompletenessRate`):** media de campos opcionales presentes (`batchOrSerial`, `manufacturingDate`, `expirationDate`) sobre los productos extraídos, expresada en porcentaje. Sin productos, `0.0`.
 3. **Desglose por código y por producto:**
-   - **Por código:** Simbología (`CODE-128`, `QR-Code`, etc.), valor crudo, origen de lectura (`zbarimg` vs `gemini_visual_fallback`), zona (`order_region` vs `products_region`) y estado (`decoded` / `rescued`).
-   - **Por producto:** SKU, cantidad detectada vs. esperada, estado de coincidencia (`matched`, `missing`, `unexpected`, `expired`, `batch_mismatch`) y porcentaje de campos de trazabilidad recuperados.
+   - **Por código:** región (`order` o `products`), simbología permitida (`CODE-39` solo en `order`; `DataMatrix`, `EAN-13`, `EAN-8` o `CODE-128` en `products`), valor crudo y origen (`zxing` para todos los códigos deterministas). Nunca se registran simbologías prohibidas como QR o UPC.
+   - **Por producto:** SKU, cantidad detectada vs. esperada, porcentaje de coincidencia, porcentaje de completitud de metadatos y estado (`matched`, `missing`, `unexpected`, `quantity_mismatch`, `expired`, `batch_mismatch`).
 4. **Datos adicionales de telemetría para la PoC:**
-   - Latencia desglosada en milisegundos: `captureMs`, `cropMs`, `zbarMs`, `aiMs`, `validationMs` y `totalMs`.
-   - Indicadores de uso de IA: `aiInvoked` (`bool`), `aiModel` (`string|null`), `visualFallbackUsed` (`bool`).
+   - Latencia desglosada en milisegundos: `captureMs`, `cropMs`, `zbarMs`, `validationMs`, `totalMs` y `extractionMs`.
+   - Indicadores: `visualFallbackUsed` (`bool`), que es `true` si algún producto no tiene `rawCodes`.
    - Metadatos de imagen: dimensiones en píxeles (`width` x `height`) y formato MIME.
 5. **Persistencia configurable (`config/logging.json`):**
-   - Escritura en archivo en formato JSON Lines (`.jsonl`) (una línea JSON válida por captura en `var/log/scan_audit.jsonl`) para facilitar su posterior análisis estadístico o importación a Excel/BI, manteniendo rotación o append seguro.
+   - Escritura en archivo en formato JSON Lines (`.jsonl`) (una línea JSON válida por captura en `var/log/scan_audit.jsonl`) para facilitar su posterior análisis estadístico o importación a Excel/BI, con append seguro y bloqueo.
 
 ## 3. Contrato Técnico (Interfaces, Config y DTOs)
 
@@ -40,29 +40,32 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
 
 ### 3.2. Contratos PHP (namespace `ScanOrderIa\Telemetry`)
 
-**`StageTimings`** (DTO `final readonly`):
+**`StageTimings`** (DTO `final class` con propiedades `readonly`):
 - `public float $captureMs`
 - `public float $cropMs`
 - `public float $zbarMs`
-- `public float $aiMs`
 - `public float $validationMs`
 - `public float $totalMs`
+- `public float $extractionMs` (tiempo total de Extracción; `cropMs` y `zbarMs` quedan a `0.0` hasta que Extracción exponga instrumentación fina)
+- `toArray(): array<string, float>`
 
-**`BarcodeAuditEntry`** (DTO `final readonly`):
+**`BarcodeAuditEntry`** (DTO `final class` con propiedades `readonly`):
 - `public string $region` (`"order"` o `"products"`)
 - `public string $symbology`
 - `public string $rawValue`
-- `public string $source` (`"zbarimg"` o `"ai_visual"`)
+- `public string $source` (`"zxing"` para todos los códigos)
+- `toArray(bool $includeRawCode = true): array<string, string>`
 
-**`ProductAuditEntry`** (DTO `final readonly`):
+**`ProductAuditEntry`** (DTO `final class` con propiedades `readonly`):
 - `public string $sku`
 - `public int $detectedQuantity`
 - `public int $expectedQuantity`
 - `public float $matchPercentage`
 - `public float $metadataCompletenessPercentage`
-- `public string $status`
+- `public string $status` (`matched`, `missing`, `unexpected`, `quantity_mismatch`, `expired`, `batch_mismatch`)
+- `toArray(): array<string, int|float|string>`
 
-**`CaptureAuditLog`** (DTO `final readonly`):
+**`CaptureAuditLog`** (DTO `final class` con propiedades `readonly`):
 - `public string $executionId`
 - `public \DateTimeImmutable $timestamp`
 - `public string $imageFile`
@@ -72,27 +75,53 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
 - `public float $deterministicBarcodeSuccessRate`
 - `public float $hybridBarcodeSuccessRate`
 - `public float $productSuccessRate`
-- `public bool $aiInvoked`
 - `public bool $visualFallbackUsed`
 - `public array $barcodes` (`list<BarcodeAuditEntry>`)
 - `public array $products` (`list<ProductAuditEntry>`)
 - `public StageTimings $timings`
+- `public float $attributeCompletenessRate = 0.0`
+- `public ?int $imageWidth = null`
+- `public ?int $imageHeight = null`
+- `public ?string $imageMimeType = null`
+- `public ?string $errorMessage = null` (motivo del fallo cuando `overallStatus === 'extraction_failed'`; `null` en capturas exitosas)
+- `toArray(bool $includeRawCodes = true): array<string, mixed>`
+
+**`MetricsCalculator`** (servicio puro, sin dependencias de otros módulos):
+- `percentage(int $part, int $total): float` (redondeo a 1 decimal, acotado a `[0.0, 100.0]`, `0.0` si `$total <= 0`)
+- `average(array $values): float`
+- `productAttributeCompleteness(?string $batchOrSerial, ?string $manufacturingDate, ?string $expirationDate): float`
+
+**`LoggingConfig`** (config tipada):
+- `public bool $enabled`
+- `public string $channel` (solo `jsonl`)
+- `public string $filePath`
+- `public bool $includeRawCodes`
+- `fromFile(string $path): self` / `fromArray(array $data): self`
+
+**`CaptureAuditLogFactory`:**
+- `create(CapturedImage $image, ?ExtractionResult $extraction, ?ValidationReport $validation, StageTimings $timings, ?string $errorMessage): CaptureAuditLog`
+- Genera `executionId` con `bin2hex(random_bytes(16))`, mapea códigos/productos y calcula las tasas. Los productos se toman de `$validation->extractedProducts`.
 
 **`AuditLoggerInterface`:**
 - `public function log(CaptureAuditLog $entry): void;`
 
+**`JsonLinesAuditLogger`** (adaptador): recibe `LoggingConfig` y escribe una línea JSON por entrada con `FILE_APPEND | LOCK_EX`.
+**`NullAuditLogger`** (adaptador no-op): se usa cuando `enabled: false`; no crea ficheros.
+
 ## 4. Manejo de Errores y Casos Borde
-- **Excepciones de dominio** bajo `ScanOrderIa\Telemetry\Exception`:
-  - `AuditLogWriteException`: No se puede crear el directorio `var/log/` o escribir en el fichero de salida.
-- **Tolerancia a fallos parciales de extracción:** Si el flujo falla en la Fase 2 (ej. `OrderCodeNotFoundException` o `NoProductsDetectedException`), el orquestador debe capturar la excepción y registrar igualmente un `CaptureAuditLog` con `overallStatus = 'extraction_failed'`, las tasas en `0.0` y el motivo del fallo en los metadatos para que ninguna foto quede sin auditar.
+- **Tolerancia a fallos parciales de extracción:** Si el flujo falla en Extracción (`OrderCodeNotFoundException`, `DecoderExecutionException`), el orquestador captura la excepción y registra igualmente un `CaptureAuditLog` con `overallStatus = 'extraction_failed'`, tasas derivadas de la ausencia de productos y el motivo en `errorMessage`, para que ninguna foto quede sin auditar.
 
-## 5. Criterios de Aceptación (Tests obligatorios)
-1. **Cálculo de porcentaje con rescate visual de IA:** Si una foto tiene 1 código de pedido + 2 códigos de producto leídos por `zbarimg` y 1 producto extra rescatado visualmente por Gemini (4 elementos en total, 3 por librería), `deterministicBarcodeSuccessRate` es `75.0` y `hybridBarcodeSuccessRate` es `100.0`.
-2. **Cálculo de porcentaje de productos frente al pedido:** Si un pedido espera 4 unidades totales y se validan correctamente 3, `productSuccessRate` es `75.0`.
-3. **Log ante fallo de extracción:** Si una foto no tiene código de pedido, se escribe igualmente una entrada válida en `var/log/scan_audit.jsonl` con `overallStatus: "extraction_failed"` y `orderNumber: null`.
-4. **Formato JSONL válido:** Tras procesar las 3 imágenes de muestra, el fichero `var/log/scan_audit.jsonl` contiene exactamente 3 líneas, y cada línea es decodificable con `json_decode(..., JSON_THROW_ON_ERROR)`.
+### 4.1. Decisiones de interpretación
 
-## 6. Orden actualizado de ejecución
-- Actualizar `AGENTS.md`: Añadir `ScanOrderIa\Telemetry` en la sección de arquitectura y `specs/004-telemetry-logging.md` en la estructura.
-- **Fase 0:** Levantar el entorno Docker (`Dockerfile`, `docker-compose.yml`, `Makefile`, `composer.json`, `phpstan.neon`, `.php-cs-fixer.dist.php`).
-- **Fases 1 a 4:** Implementar tests y código módulo a módulo (Capture → Extraction → Validation → Telemetry) más el comando CLI final.
+1. **Procedencia de códigos:** `RawDecodedCode` no distingue origen. Se registra `zxing` como origen para todos los códigos.
+2. **`visualFallbackUsed`:** es `true` si al menos un producto tiene `rawCodes === []`.
+3. **`productSuccessRate`:** usa `matchedUnits / expectedUnits` calculados por `OrderValidator`. `ORDER_NOT_FOUND` y pedidos sin unidades => `0.0`.
+4. **Completitud de atributos:** cada producto aporta `campos_presentes / 3` (`batchOrSerial`, `manufacturingDate`, `expirationDate`); los valores `null` o en blanco no cuentan. La tasa agregada es la media redondeada a 1 decimal.
+5. **Dimensiones e imagen:** se obtienen con `getimagesize()` de forma best-effort; si el fichero no es una imagen legible, `imageWidth`/`imageHeight` quedan a `null` sin romper la auditoría.
+6. **`extractionMs`:** mide la llamada completa a `CodeExtractorInterface::extract()`. `cropMs` y `zbarMs` quedan a `0.0` como limitación documentada de la PoC.
+7. **Persistencia:** `config/logging.json` decide `enabled`, `file_path` y `include_raw_codes`. Si `enabled: false`, se inyecta `NullAuditLogger` y no se escribe nada.
+
+## 5. Criterios de Aceptación
+1. **Log ante fallo de extracción:** Si una foto no tiene código de pedido, se escribe igualmente una entrada válida en `var/log/scan_audit.jsonl` con `overallStatus: "extraction_failed"` y `orderNumber: null`.
+2. **Formato JSONL válido:** Tras procesar las 9 imágenes de muestra, el fichero de auditoría contiene exactamente 9 líneas, y cada línea es decodificable con `json_decode(..., JSON_THROW_ON_ERROR)`. Se verifica en `tests/Integration/Console/ScanProcessTest.php`.
+3. **E2E offline del CLI:** `scan:process` procesa las 9 muestras sin red, escribe 9 líneas JSONL válidas y devuelve exit code `1` si alguna no es válida.

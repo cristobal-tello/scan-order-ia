@@ -1,6 +1,6 @@
 # Especificación 001: Capa de Captura de Imágenes y Configuración de Dispositivos
 
-- **Estado:** Implementado / Verificado
+- **Estado:** Implementado / Verificado (suite simplificada)
 - **Fase:** 1
 - **Módulo:** `ScanOrderIa\Capture`
 
@@ -14,9 +14,9 @@ Proveer un mecanismo desacoplado para obtener la imagen de entrada del sistema (
 2. **Exclusividad de ejecución:**
    - El sistema solo instanciará y utilizará el dispositivo señalado en `active_device`. Las configuraciones del resto de dispositivos se conservan intactas en el fichero pero no se inicializan.
 3. **Soporte para fuentes basadas en ficheros (`filesystem`):**
-   - Debe permitir capturar una imagen específica indicando su ruta o leer la siguiente imagen disponible dentro de un directorio configurado (seleccionando la primera imagen válida ordenada alfabéticamente), filtrando por extensiones válidas (`jpg`, `jpeg`, `png`).
+   - Debe permitir capturar una imagen específica indicando su ruta o nombre, capturar la primera imagen disponible del directorio o enumerar todas las imágenes válidas del directorio configurado, ordenadas alfabéticamente y filtradas por extensiones válidas (`jpg`, `jpeg`, `png`).
 4. **Preparación para cámaras (`camera` / `v4l2` / `http_snapshot`):**
-   - La arquitectura debe soportar la incorporación de drivers de cámara sin modificar los consumidores de la imagen. En esta PoC se dejará implementado un adaptador stub/preparado (`CameraImageSource`) que valide la configuración y lance una excepción controlada (`DeviceNotAvailableException`) si no hay hardware conectado.
+   - La arquitectura debe soportar la incorporación de drivers de cámara sin modificar los consumidores de la imagen. En esta PoC se deja un adaptador stub (`CameraImageSource`) que valide la configuración, no enumera imágenes (`listImages()` devuelve `[]`) y lanza una excepción controlada (`DeviceNotAvailableException`) al capturar si no hay hardware conectado.
 5. **Inmutabilidad del resultado:**
    - La captura exitosa debe devolver un objeto inmutable (`CapturedImage`) con la ruta absoluta al archivo legible, el nombre del dispositivo origen, el formato MIME y la marca de tiempo de captura.
 
@@ -54,40 +54,49 @@ Proveer un mecanismo desacoplado para obtener la imagen de entrada del sistema (
 - `public string $deviceName` (nombre del dispositivo origen)
 - `public string $mimeType` (formato MIME: `image/jpeg` o `image/png`)
 - `public \DateTimeImmutable $capturedAt` (marca de tiempo de captura)
-- El constructor valida que el archivo exista; lanza `\InvalidArgumentException` si no.
+- El constructor valida que la ruta sea absoluta (`str_starts_with($this->path, '/')`), que el archivo exista y que sea legible (`is_readable`); lanza `\InvalidArgumentException` si la ruta no es absoluta, no existe o no es legible.
 
 **`ImageSourceInterface`:**
-- `public function capture(?string $imagePath = null): CapturedImage;` (Si se proporciona `$imagePath`, valida existencia y extensión; si se omite, selecciona la primera imagen válida ordenada del directorio configurado.)
+- `public function capture(?string $imagePath = null): CapturedImage;` (Si se proporciona `$imagePath`, valida existencia y extensión; si es un nombre suelto se resuelve contra `inputDirectory`; si se omite, selecciona la primera imagen válida ordenada del directorio configurado.)
+- `public function listImages(): array;` (`list<string>` con rutas absolutas ordenadas alfabéticamente y filtradas por las extensiones permitidas.)
 - `public function getDeviceName(): string;`
+
+Contrato de `listImages()`:
+- En `FilesystemImageSource`: directorio inexistente o no legible => `CaptureException`; directorio sin imágenes válidas => `[]`.
+- En `CameraImageSource`: devuelve `[]` (una cámara no enumera un directorio; el CLI procesa una captura única cuando la lista está vacía).
 
 **`FilesystemImageSource`** (implementación `final class` de `ImageSourceInterface`):
 - Constructor: `string $deviceName`, `string $inputDirectory`, `array $allowedExtensions = ['jpg', 'jpeg', 'png']`
-- `capture(null)`: escanea el directorio, filtra por extensiones, ordena alfabéticamente, devuelve la primera.
-- `capture($imagePath)`: valida existencia del archivo y extensión permitida.
+- `capture(null)`: usa `listImages()` y devuelve la primera imagen; lanza `CaptureException` si no hay imágenes válidas.
+- `capture($imagePath)`: valida existencia del archivo y extensión permitida; si recibe un nombre suelto (`sample_001.jpg`), lo resuelve contra `inputDirectory` con prioridad sobre el directorio de trabajo.
+- `listImages()`: escanea el directorio, filtra por extensiones y devuelve todas las rutas ordenadas alfabéticamente.
 
 **`CameraImageSource`** (stub `final class` de `ImageSourceInterface`):
-- Constructor: `string $deviceName`, `array $config`
+- Constructor: `string $deviceName`, `array $config`. Valida que `$config` contenga una clave `driver` con valor de tipo string no vacío; lanza `ConfigurationException` en caso contrario.
+- `listImages()`: devuelve `[]`.
 - `capture()`: siempre lanza `DeviceNotAvailableException`.
 
 **`ImageSourceFactory`:**
-- `public static function fromConfigFile(string $configPath): ImageSourceInterface;`
-- `public static function fromConfigArray(array $config): ImageSourceInterface;`
-- Lee `active_device`, localiza su configuración en `devices`, instancia `FilesystemImageSource` o `CameraImageSource` según el `driver`.
+- `public static function fromConfigFile(string $configPath, ?string $baseDirectory = null): ImageSourceInterface;`
+- `public static function fromConfigArray(array $config, ?string $baseDirectory = null): ImageSourceInterface;`
+- Lee `active_device`, localiza su configuración en `devices`, valida el `driver` contra una whitelist de drivers soportados (`filesystem`, `v4l2`, `http_snapshot`) y lanza `ConfigurationException` si el driver no está soportado, instancia `FilesystemImageSource` o `CameraImageSource` según el `driver` y resuelve `input_directory` relativo contra `$baseDirectory` cuando se proporciona.
 
 ### 3.3. Excepciones de dominio (namespace `ScanOrderIa\Capture\Exception`)
 - `CaptureException` (clase base, extiende `\RuntimeException`)
 - `ConfigurationException` (`final`, extiende `CaptureException`): JSON inválido, archivo de config inexistente, `active_device` no encontrado.
 - `DeviceNotAvailableException` (`final`, extiende `CaptureException`): hardware no conectado (cámaras).
 
-## 4. Criterios de Aceptación (Tests obligatorios)
+## 4. Criterios de Aceptación
 1. **Inmutabilidad de `CapturedImage`:** Dado un archivo temporal válido, el constructor almacena correctamente `path`, `deviceName`, `mimeType` y `capturedAt`. Dado un archivo inexistente, lanza `\InvalidArgumentException`.
 2. **Captura por directorio:** Dado un directorio con `a_sample.png`, `b_sample.jpg` e `ignore.txt`, `capture()` devuelve `a_sample.png` (primera ordenada, `.txt` excluida).
 3. **Captura por ruta específica:** Dado un archivo `target.jpg` existente, `capture($path)` devuelve un `CapturedImage` con esa ruta y MIME `image/jpeg`.
 4. **Rechazo de extensión no permitida:** Dado un archivo `target.txt`, `capture($path)` lanza `CaptureException`.
 5. **Directorio vacío:** `capture()` sin imágenes válidas lanza `CaptureException`.
 6. **Directorio inexistente:** `capture()` sobre ruta inexistente lanza `CaptureException`.
-7. **Stub de cámara:** `CameraImageSource::capture()` siempre lanza `DeviceNotAvailableException`.
-8. **Factory desde config array:** Según el `driver` y `active_device`, instancia `FilesystemImageSource` o `CameraImageSource`.
-9. **Factory desde archivo:** `fromConfigFile('config/devices.json')` devuelve `FilesystemImageSource` con `deviceName === 'filesystem'`.
-10. **Factory con config inválida:** `active_device` ausente o dispositivo no encontrado lanzan `ConfigurationException`.
-11. **Suite de regresión sobre muestras reales (`tests/fixtures/samples/`):** Capturar las 3 imágenes de muestra (`sample_001.jpg`, `sample_002.jpg`, `sample_003.jpg`) individualmente mediante `capture($path)` y verificar que cada `CapturedImage` tiene ruta absoluta válida, MIME `image/jpeg` y `deviceName` correcto.
+7. **Listado de imágenes:** `FilesystemImageSource::listImages()` devuelve todas las imágenes válidas del directorio en orden alfabético, excluye extensiones no permitidas, devuelve `[]` si no hay imágenes válidas y lanza `CaptureException` si el directorio no existe.
+8. **Stub de cámara:** `CameraImageSource::capture()` siempre lanza `DeviceNotAvailableException` y `listImages()` devuelve `[]`.
+9. **Factory desde config array:** Según el `driver` y `active_device`, instancia `FilesystemImageSource` o `CameraImageSource`.
+10. **Factory desde archivo:** `fromConfigFile('config/devices.json')` devuelve `FilesystemImageSource` con `deviceName === 'filesystem'`.
+11. **Factory con config inválida:** `active_device` ausente o dispositivo no encontrado lanzan `ConfigurationException`.
+12. **Suite de regresión sobre muestras reales (`tests/fixtures/samples/`):** las 9 imágenes de muestra (`sample_001.jpg` ... `sample_009.jpg`) se resuelven por nombre suelto contra el `input_directory` configurado y devuelven un `CapturedImage` con ruta absoluta válida.
+13. **Nombre suelto:** `capture('sample_001.jpg')` resuelve el archivo contra `inputDirectory` y devuelve una ruta absoluta válida. `inputDirectory` tiene prioridad sobre un archivo homónimo en el directorio de trabajo.

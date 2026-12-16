@@ -1,0 +1,39 @@
+{
+  "source": "programa de produccion",
+  "captured_at": "YYYY-MM-DD",
+  "anonymized": true,
+  "sample": "sample_XXX.jpg",
+  "production_result": "valid",
+  "codes": [
+    {
+      "symbology": "CODE-39",
+      "raw": "265495312",
+      "role": "order",
+      "parsed": {
+        "order_number": "265495312",
+        "sku": null,
+        "gtin": null,
+        "batch": null,
+        "manufacturing_date": null,
+        "expiration_date": null,
+        "description": null,
+        "quantity": null
+      }
+    },
+    {
+      "symbology": "DataMatrix",
+      "raw": "PEGAR_AQUI_EL_CONTENIDO_CRUDO_COMPLETO",
+      "role": "product",
+      "parsed": {
+        "order_number": null,
+        "sku": "0730822254878",
+        "gtin": "0730822254878",
+        "batch": "C4101956",
+        "manufacturing_date": null,
+        "expiration_date": "2033-05-31",
+        "description": "FreshLook 90 lentillas",
+        "quantity": 1
+      }
+    }
+  ]
+}

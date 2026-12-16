@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Capture;
 
+use ScanOrderIa\Capture\Exception\ConfigurationException;
 use ScanOrderIa\Capture\Exception\DeviceNotAvailableException;
 
 final class CameraImageSource implements ImageSourceInterface
@@ -15,11 +16,20 @@ final class CameraImageSource implements ImageSourceInterface
         private readonly string $deviceName,
         private readonly array $config,
     ) {
+        $driver = $this->config['driver'] ?? null;
+        if (!is_string($driver) || $driver === '') {
+            throw new ConfigurationException(sprintf("Camera device '%s' is missing a valid 'driver' key.", $this->deviceName));
+        }
     }
 
     public function getDeviceName(): string
     {
         return $this->deviceName;
+    }
+
+    public function listImages(): array
+    {
+        return [];
     }
 
     public function capture(?string $imagePath = null): CapturedImage

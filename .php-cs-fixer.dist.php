@@ -7,6 +7,9 @@ $finder = PhpCsFixer\Finder::create()
         __DIR__ . '/src',
         __DIR__ . '/tests',
     ])
+    ->append([
+        __DIR__ . '/bin/console',
+    ])
     ->name('*.php');
 
 return (new PhpCsFixer\Config())

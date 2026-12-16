@@ -1,6 +1,6 @@
 {
     "name": "poc/scan-order-ia",
-    "description": "PoC: Validación de pedidos mediante escaneo de códigos de barras y QR con IA",
+    "description": "PoC: Validación de pedidos mediante escaneo de códigos de barras 1D y 2D (Data Matrix)",
     "type": "project",
     "license": "proprietary",
     "require": {
@@ -8,8 +8,7 @@
         "ext-imagick": "*",
         "ext-json": "*",
         "symfony/console": "^6.4",
-        "symfony/process": "^6.4",
-        "symfony/http-client": "^6.4"
+        "symfony/process": "^6.4"
     },
     "require-dev": {
         "phpunit/phpunit": "^10.5",

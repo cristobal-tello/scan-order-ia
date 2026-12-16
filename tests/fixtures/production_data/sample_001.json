@@ -1,0 +1,39 @@
+{
+  "source": "programa de produccion",
+  "captured_at": "2026-12-15",
+  "anonymized": true,
+  "sample": "sample_001.jpg",
+  "production_result": "valid",
+  "codes": [
+    {
+      "symbology": "CODE-39",
+      "raw": "265495312",
+      "role": "order",
+      "parsed": {
+        "order_number": "265495312",
+        "sku": null,
+        "gtin": null,
+        "batch": null,
+        "manufacturing_date": null,
+        "expiration_date": null,
+        "description": null,
+        "quantity": null
+      }
+    },
+    {
+      "symbology": "EAN-13",
+      "raw": "730822254878",
+      "role": "product",
+      "parsed": {
+        "order_number": null,
+        "sku": "730822254878",
+        "gtin": "730822254878",
+        "batch": "C4101956",
+        "manufacturing_date": "2026-06-06",
+        "expiration_date": "2033-05-31",
+        "description": null,
+        "quantity": 1
+      }
+    }
+  ]
+}
