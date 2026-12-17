@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Console;
 
+use Psr\Clock\ClockInterface;
 use ScanOrderIa\Application\PipelineExecutionResult;
 use ScanOrderIa\Capture\Exception\CaptureException;
 use ScanOrderIa\Capture\ImageSourceFactory;
 use ScanOrderIa\Capture\ImageSourceInterface;
+use ScanOrderIa\Clock\SystemClock;
 use ScanOrderIa\Extraction\CodeExtractorInterface;
 use ScanOrderIa\Extraction\Exception\DecoderExecutionException;
 use ScanOrderIa\Extraction\Exception\OrderCodeNotFoundException;
 use ScanOrderIa\Extraction\ExtractionFactory;
 use ScanOrderIa\Extraction\RawDecodedCode;
+use ScanOrderIa\Extraction\Symbology;
 use ScanOrderIa\Telemetry\AuditLoggerInterface;
 use ScanOrderIa\Telemetry\CaptureAuditLogFactory;
 use ScanOrderIa\Telemetry\JsonLinesAuditLogger;
@@ -49,10 +52,12 @@ final class ProcessCaptureCommand extends Command
         ?AuditLoggerInterface $auditLogger = null,
         string $configDir = 'config',
         ?CaptureAuditLogFactory $auditLogFactory = null,
+        ?ClockInterface $clock = null,
     ) {
         parent::__construct();
 
-        $this->auditLogFactory = $auditLogFactory ?? new CaptureAuditLogFactory();
+        $clock ??= new SystemClock();
+        $this->auditLogFactory = $auditLogFactory ?? new CaptureAuditLogFactory(clock: $clock);
 
         try {
             if ($imageSource !== null) {
@@ -66,7 +71,7 @@ final class ProcessCaptureCommand extends Command
                 $this->orderValidator = $orderValidator;
                 $this->auditLogger = $auditLogger;
             } else {
-                $s = $this->buildServices($configDir);
+                $s = $this->buildServices($configDir, $clock);
                 $this->imageSource = $s['imageSource'];
                 $this->codeExtractor = $s['codeExtractor'];
                 $this->orderValidator = $s['orderValidator'];
@@ -88,7 +93,8 @@ final class ProcessCaptureCommand extends Command
             // target is only useful with filesystem source (debug/testing); with a camera, images are captured live.
             ->addArgument('target', InputArgument::OPTIONAL, 'Image file to process (filesystem only). Omit to process all.')
             ->addOption('format', 'f', InputOption::VALUE_REQUIRED, 'Output format (table|json)', 'table')
-            ->addOption('config-dir', 'c', InputOption::VALUE_REQUIRED, 'Configuration directory', 'config');
+            ->addOption('config-dir', 'c', InputOption::VALUE_REQUIRED, 'Configuration directory', 'config')
+            ->addOption('reference-date', null, InputOption::VALUE_REQUIRED, 'Reference date for validation (Y-m-d), defaults to today');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -109,6 +115,19 @@ final class ProcessCaptureCommand extends Command
             }
 
             return self::INVALID;
+        }
+
+        $referenceDateStr = $input->getOption('reference-date');
+        $referenceDate = null;
+        if (is_string($referenceDateStr) && $referenceDateStr !== '') {
+            $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $referenceDateStr);
+            $errors = \DateTimeImmutable::getLastErrors();
+            if ($parsed === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+                $this->writeError($output, sprintf('Invalid reference date: "%s". Expected a valid Y-m-d date.', $referenceDateStr));
+
+                return self::INVALID;
+            }
+            $referenceDate = $parsed;
         }
 
         $imageSource = $this->imageSource;
@@ -148,7 +167,7 @@ final class ProcessCaptureCommand extends Command
 
         foreach ($targets as $target) {
             try {
-                $result = $this->processTarget($target);
+                $result = $this->processTarget($target, $referenceDate);
                 $results[] = $result;
                 $jsonEntries[] = $this->jsonPayloadForResult($result);
 
@@ -243,7 +262,7 @@ final class ProcessCaptureCommand extends Command
 
                         $rawDataParts = [];
                         foreach ($product->rawCodes as $code) {
-                            if ($code->symbology === 'DataMatrix') {
+                            if ($code->symbology === Symbology::DATAMATRIX->value) {
                                 $rawDataParts[] = $code->data;
                             }
                         }
@@ -273,7 +292,7 @@ final class ProcessCaptureCommand extends Command
         return $hasFailure ? self::FAILURE : self::SUCCESS;
     }
 
-    private function processTarget(?string $specificTarget): PipelineExecutionResult
+    private function processTarget(?string $specificTarget, ?\DateTimeImmutable $referenceDate = null): PipelineExecutionResult
     {
         $imageSource = $this->imageSource;
         $codeExtractor = $this->codeExtractor;
@@ -303,11 +322,11 @@ final class ProcessCaptureCommand extends Command
         $extractionStart = hrtime(true);
 
         try {
-            $extractionResult = $codeExtractor->extract($capturedImage, null);
+            $extractionResult = $codeExtractor->extract($capturedImage, $referenceDate);
             $extractionMs = (hrtime(true) - $extractionStart) / 1_000_000;
 
             $validationStart = hrtime(true);
-            $validationReport = $orderValidator->validate($extractionResult, null);
+            $validationReport = $orderValidator->validate($extractionResult, $referenceDate);
             $validationMs = (hrtime(true) - $validationStart) / 1_000_000;
         } catch (OrderCodeNotFoundException | DecoderExecutionException $e) {
             $extractionMs = (hrtime(true) - $extractionStart) / 1_000_000;
@@ -351,7 +370,7 @@ final class ProcessCaptureCommand extends Command
      *     auditLogger: AuditLoggerInterface
      * }
      */
-    private function buildServices(string $configDir): array
+    private function buildServices(string $configDir, ?ClockInterface $clock = null): array
     {
         $projectRoot = dirname(__DIR__, 2);
 
@@ -366,7 +385,10 @@ final class ProcessCaptureCommand extends Command
         }
 
         if (!file_exists($ordersConfigPath)) {
-            $ordersConfigPath = $projectRoot . '/tests/fixtures/orders.json';
+            throw new \RuntimeException(sprintf(
+                'Orders configuration file not found: %s. Provide an orders.json in your config directory.',
+                $ordersConfigPath
+            ));
         }
 
         $loggingConfig = LoggingConfig::fromFile($loggingConfigPath);
@@ -377,11 +399,11 @@ final class ProcessCaptureCommand extends Command
             );
         }
 
-        $imageSource = ImageSourceFactory::fromConfigFile($devicesConfigPath, $projectRoot);
-        $codeExtractor = ExtractionFactory::fromConfigFile($extractionConfigPath);
+        $imageSource = ImageSourceFactory::fromConfigFile($devicesConfigPath, $projectRoot, $clock);
+        $codeExtractor = ExtractionFactory::fromConfigFile($extractionConfigPath, $clock);
 
         $orderRepository = new JsonOrderRepository($ordersConfigPath);
-        $orderValidator = new OrderValidator($orderRepository);
+        $orderValidator = new OrderValidator($orderRepository, clock: $clock);
 
         $auditLogger = $loggingConfig->enabled
             ? new JsonLinesAuditLogger($loggingConfig)

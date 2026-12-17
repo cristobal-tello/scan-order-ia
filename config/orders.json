@@ -1,0 +1,149 @@
+{
+    "orders": {
+        "265495312": {
+            "order_number": "265495312",
+            "customer_reference": "SAMPLE-001",
+            "lines": [
+                {
+                    "sku": "00730822254878",
+                    "quantity": 1,
+                    "expected_batch": "C4101956",
+                    "expected_expiration_date": "2033-05-31",
+                    "expected_manufacturing_date": "2026-06-06"
+                }
+            ]
+        },
+        "260456203": {
+            "order_number": "260456203",
+            "customer_reference": "SAMPLE-002",
+            "lines": [
+                {
+                    "sku": "00888290919888",
+                    "quantity": 1,
+                    "expected_batch": "V00KRS6043",
+                    "expected_expiration_date": "2031-07-01",
+                    "expected_manufacturing_date": "2026-07-19"
+                },
+                {
+                    "sku": "00888290919260",
+                    "quantity": 1,
+                    "expected_batch": "V00JLHX0JF80147339",
+                    "expected_expiration_date": "2031-07-01",
+                    "expected_manufacturing_date": "2026-07-30"
+                }
+            ]
+        },
+        "266578566": {
+            "order_number": "266578566",
+            "customer_reference": "SAMPLE-003",
+            "lines": [
+                {
+                    "sku": "00785810729128",
+                    "quantity": 1,
+                    "expected_batch": "W62032459",
+                    "expected_expiration_date": "2031-08-15",
+                    "expected_manufacturing_date": "2026-09-16"
+                },
+                {
+                    "sku": "00785810729135",
+                    "quantity": 1,
+                    "expected_batch": "W62034993",
+                    "expected_expiration_date": "2031-09-03",
+                    "expected_manufacturing_date": "2026-10-05"
+                }
+            ]
+        },
+        "269695803": {
+            "order_number": "269695803",
+            "customer_reference": "SAMPLE-005",
+            "lines": [
+                {
+                    "sku": "00888290921713",
+                    "quantity": 1,
+                    "expected_batch": "J0041K61Q0",
+                    "expected_expiration_date": "2031-09-01",
+                    "expected_manufacturing_date": "2026-09-01"
+                }
+            ]
+        },
+        "260232850": {
+            "order_number": "260232850",
+            "customer_reference": "SAMPLE-006",
+            "lines": [
+                {
+                    "sku": "00888290753383",
+                    "quantity": 1,
+                    "expected_batch": "B01B8TV2P1",
+                    "expected_expiration_date": "2031-06-01",
+                    "expected_manufacturing_date": "2026-06-30"
+                },
+                {
+                    "sku": "00888290752850",
+                    "quantity": 1,
+                    "expected_batch": "B01B9Z01N3",
+                    "expected_expiration_date": "2031-07-01",
+                    "expected_manufacturing_date": "2026-07-01"
+                }
+            ]
+        },
+        "269374166": {
+            "order_number": "269374166",
+            "customer_reference": "SAMPLE-004",
+            "lines": [
+                {
+                    "sku": "00733905818653",
+                    "quantity": 1,
+                    "expected_batch": "529330011100000139",
+                    "expected_expiration_date": "2030-07-01",
+                    "expected_manufacturing_date": "2025-07-17"
+                }
+            ]
+        },
+        "264792062": {
+            "order_number": "264792062",
+            "customer_reference": "SAMPLE-007",
+            "lines": [
+                {
+                    "sku": "00195573556921",
+                    "quantity": 1,
+                    "expected_batch": "R47730641",
+                    "expected_expiration_date": "2030-10-31",
+                    "expected_manufacturing_date": null
+                },
+                {
+                    "sku": "00195573589608",
+                    "quantity": 1,
+                    "expected_batch": "R47730642",
+                    "expected_expiration_date": "2030-10-31",
+                    "expected_manufacturing_date": null
+                }
+            ]
+        },
+        "268636202": {
+            "order_number": "268636202",
+            "customer_reference": "SAMPLE-008",
+            "lines": [
+                {
+                    "sku": "00885956795848",
+                    "quantity": 1,
+                    "expected_batch": "DV0981050",
+                    "expected_expiration_date": "2031-11-30",
+                    "expected_manufacturing_date": null
+                }
+            ]
+        },
+        "268050790": {
+            "order_number": "268050790",
+            "customer_reference": "SAMPLE-009",
+            "lines": [
+                {
+                    "sku": "00829196875939",
+                    "quantity": 2,
+                    "expected_batch": "CY0919952",
+                    "expected_expiration_date": "2031-11-30",
+                    "expected_manufacturing_date": null
+                }
+            ]
+        }
+    }
+}
