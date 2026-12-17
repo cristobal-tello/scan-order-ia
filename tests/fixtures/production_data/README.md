@@ -50,7 +50,7 @@ Cada fichero debe incluir:
 
 ## Relación con el resto de fixtures
 
-- Solo se consideran códigos de producto `DataMatrix` y `EAN` (`EAN-13`/`EAN-8`); `CODE-128`, QR, UPC y cualquier otra simbología están prohibidos. `CODE-39` se reserva al número de pedido. En cada caja, el `DataMatrix` y el `EAN` están siempre próximos entre sí.
+- Solo se consideran códigos de producto `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` (filtrado con `isProductCode`: solo GTIN válido o GS1 parseable); QR, UPC y cualquier otra simbología están prohibidos. `CODE-39` se reserva al número de pedido. En cada caja, el `DataMatrix` y el `EAN` están siempre próximos entre sí.
 - `tests/fixtures/orders.json` se reconcilia con estos datos.
 - `tests/fixtures/ground_truth/README.md` documenta el mapeo y las diferencias
   entre producción y pipeline determinista.

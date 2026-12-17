@@ -10,6 +10,7 @@ use ScanOrderIa\Extraction\BoundingBox;
 use ScanOrderIa\Extraction\ImagickImageCropper;
 use ScanOrderIa\Extraction\OrderCodeValidator;
 use ScanOrderIa\Extraction\RawDecodedCode;
+use ScanOrderIa\Extraction\Symbology;
 use ScanOrderIa\Extraction\ZxingBarcodeDecoder;
 
 /**
@@ -23,7 +24,7 @@ use ScanOrderIa\Extraction\ZxingBarcodeDecoder;
 final class DeterministicRegressionTest extends TestCase
 {
     private const SAMPLES_DIR = 'tests/fixtures/samples';
-    private const REFERENCE_DATE = '2026-06-15';
+    private const REFERENCE_DATE = '2026-12-15';
 
     private ImagickImageCropper $cropper;
     private BarcodeDecoderInterface $decoder;
@@ -38,7 +39,7 @@ final class DeterministicRegressionTest extends TestCase
     {
         $this->cropper = new ImagickImageCropper();
         $this->decoder = new ZxingBarcodeDecoder();
-        $this->validator = new OrderCodeValidator('CODE-39', 2, 30);
+        $this->validator = new OrderCodeValidator(Symbology::CODE_39->value, 2, 30);
         $this->orderRegion = new BoundingBox(0.40, 0.0, 0.60, 0.50);
         $this->referenceDate = new \DateTimeImmutable(self::REFERENCE_DATE);
     }
@@ -131,7 +132,7 @@ final class DeterministicRegressionTest extends TestCase
         self::assertContains('0195573589608', $eanValues);
 
         foreach ($result['productCodes'] as $code) {
-            self::assertContains($code->symbology, ['DataMatrix', 'EAN-13', 'EAN-8', 'CODE-128']);
+            self::assertContains($code->symbology, Symbology::productFormats());
         }
     }
 
@@ -163,7 +164,7 @@ final class DeterministicRegressionTest extends TestCase
         $crop = $this->cropper->crop($path, $this->orderRegion);
 
         try {
-            $orderRegionCodes = $this->decoder->decode($crop, ['CODE-39'], true);
+            $orderRegionCodes = $this->decoder->decode($crop, [Symbology::CODE_39->value], true);
         } finally {
             if (file_exists($crop)) {
                 unlink($crop);
@@ -172,7 +173,7 @@ final class DeterministicRegressionTest extends TestCase
 
         $orderCode = $this->validator->findOrderCode($orderRegionCodes, $this->referenceDate);
 
-        $allCodes = $this->decoder->decode($path, ['DataMatrix', 'EAN-13', 'EAN-8', 'CODE-128'], true);
+        $allCodes = $this->decoder->decode($path, Symbology::productFormats(), true);
         $productCodes = array_values(array_filter(
             $allCodes,
             static fn (RawDecodedCode $c): bool => $c->data !== $orderCode->data

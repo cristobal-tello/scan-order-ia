@@ -10,6 +10,8 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class ScanProcessTest extends TestCase
 {
+    private const REFERENCE_DATE = '2026-12-15';
+
     /** @var list<string> */
     private array $tempDirs = [];
 
@@ -32,6 +34,7 @@ final class ScanProcessTest extends TestCase
         $exitCode = $tester->execute([
             'target' => 'sample_005.jpg',
             '--format' => 'json',
+            '--reference-date' => self::REFERENCE_DATE,
         ], ['capture_stderr_separately' => true]);
 
         self::assertSame(0, $exitCode);
@@ -59,6 +62,7 @@ final class ScanProcessTest extends TestCase
 
         $exitCode = $tester->execute([
             '--format' => 'json',
+            '--reference-date' => self::REFERENCE_DATE,
         ], ['capture_stderr_separately' => true]);
 
         self::assertSame(1, $exitCode);
@@ -68,8 +72,8 @@ final class ScanProcessTest extends TestCase
         self::assertCount(9, $decoded);
 
         $statuses = array_map(static fn (array $entry): string => (string) $entry['status'], $decoded);
-        self::assertSame(4, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
-        self::assertSame(5, count(array_filter($statuses, static fn (string $status): bool => $status === 'invalid')));
+        self::assertSame(5, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
+        self::assertSame(4, count(array_filter($statuses, static fn (string $status): bool => $status === 'invalid')));
 
         $logLines = file($configDir . '/audit.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         self::assertNotFalse($logLines);
