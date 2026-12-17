@@ -66,7 +66,7 @@ Contrato de `listImages()`:
 - En `CameraImageSource`: devuelve `[]` (una cámara no enumera un directorio; el CLI procesa una captura única cuando la lista está vacía).
 
 **`FilesystemImageSource`** (implementación `final class` de `ImageSourceInterface`):
-- Constructor: `string $deviceName`, `string $inputDirectory`, `array $allowedExtensions = ['jpg', 'jpeg', 'png']`
+- Constructor: `string $deviceName`, `string $inputDirectory`, `array $allowedExtensions = ['jpg', 'jpeg', 'png']`, `?ClockInterface $clock = null`
 - `capture(null)`: usa `listImages()` y devuelve la primera imagen; lanza `CaptureException` si no hay imágenes válidas.
 - `capture($imagePath)`: valida existencia del archivo y extensión permitida; si recibe un nombre suelto (`sample_001.jpg`), lo resuelve contra `inputDirectory` con prioridad sobre el directorio de trabajo.
 - `listImages()`: escanea el directorio, filtra por extensiones y devuelve todas las rutas ordenadas alfabéticamente.
@@ -77,9 +77,9 @@ Contrato de `listImages()`:
 - `capture()`: siempre lanza `DeviceNotAvailableException`.
 
 **`ImageSourceFactory`:**
-- `public static function fromConfigFile(string $configPath, ?string $baseDirectory = null): ImageSourceInterface;`
-- `public static function fromConfigArray(array $config, ?string $baseDirectory = null): ImageSourceInterface;`
-- Lee `active_device`, localiza su configuración en `devices`, valida el `driver` contra una whitelist de drivers soportados (`filesystem`, `v4l2`, `http_snapshot`) y lanza `ConfigurationException` si el driver no está soportado, instancia `FilesystemImageSource` o `CameraImageSource` según el `driver` y resuelve `input_directory` relativo contra `$baseDirectory` cuando se proporciona.
+- `public static function fromConfigFile(string $configPath, ?string $baseDirectory = null, ?ClockInterface $clock = null): ImageSourceInterface;`
+- `public static function fromConfigArray(array $config, ?string $baseDirectory = null, ?ClockInterface $clock = null): ImageSourceInterface;`
+- Lee `active_device`, localiza su configuración en `devices`, valida el `driver` contra una whitelist de drivers soportados (`filesystem`, `v4l2`, `http_snapshot`) y lanza `ConfigurationException` si el driver no está soportado, instancia `FilesystemImageSource` o `CameraImageSource` según el `driver`. Para el driver `filesystem`, `input_directory` es **obligatorio** (lanza `ConfigurationException` si falta o está vacío) y se resuelve como relativo contra `$baseDirectory` cuando se proporciona.
 
 ### 3.3. Excepciones de dominio (namespace `ScanOrderIa\Capture\Exception`)
 - `CaptureException` (clase base, extiende `\RuntimeException`)

@@ -20,7 +20,7 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
    - **Por código:** región (`order` o `products`), simbología permitida (`CODE-39` solo en `order`; `DataMatrix`, `EAN-13`, `EAN-8` o `CODE-128` en `products`), valor crudo y origen (`zxing` para todos los códigos deterministas). Nunca se registran simbologías prohibidas como QR o UPC.
    - **Por producto:** SKU, cantidad detectada vs. esperada, porcentaje de coincidencia, porcentaje de completitud de metadatos y estado (`matched`, `missing`, `unexpected`, `quantity_mismatch`, `expired`, `batch_mismatch`).
 4. **Datos adicionales de telemetría para la PoC:**
-   - Latencia desglosada en milisegundos: `captureMs`, `cropMs`, `zbarMs`, `validationMs`, `totalMs` y `extractionMs`.
+   - Latencia desglosada en milisegundos: `captureMs`, `extractionMs`, `validationMs` y `totalMs`.
    - Indicadores: `visualFallbackUsed` (`bool`), que es `true` si algún producto no tiene `rawCodes`.
    - Metadatos de imagen: dimensiones en píxeles (`width` x `height`) y formato MIME.
 5. **Persistencia configurable (`config/logging.json`):**
@@ -42,12 +42,10 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
 
 **`StageTimings`** (DTO `final class` con propiedades `readonly`):
 - `public float $captureMs`
-- `public float $cropMs`
-- `public float $zbarMs`
 - `public float $validationMs`
 - `public float $totalMs`
-- `public float $extractionMs` (tiempo total de Extracción; `cropMs` y `zbarMs` quedan a `0.0` hasta que Extracción exponga instrumentación fina)
-- `toArray(): array<string, float>`
+- `public float $extractionMs` (tiempo total de Extracción, default `0.0`)
+- `toArray(): array<string, float>` (serializa como `capture_ms`, `extraction_ms`, `validation_ms`, `total_ms`)
 
 **`BarcodeAuditEntry`** (DTO `final class` con propiedades `readonly`):
 - `public string $region` (`"order"` o `"products"`)
@@ -118,7 +116,7 @@ Registrar por cada fotografía procesada un log estructurado (JSON Lines + salid
 3. **`productSuccessRate`:** usa `matchedUnits / expectedUnits` calculados por `OrderValidator`. `ORDER_NOT_FOUND` y pedidos sin unidades => `0.0`.
 4. **Completitud de atributos:** cada producto aporta `campos_presentes / 3` (`batchOrSerial`, `manufacturingDate`, `expirationDate`); los valores `null` o en blanco no cuentan. La tasa agregada es la media redondeada a 1 decimal.
 5. **Dimensiones e imagen:** se obtienen con `getimagesize()` de forma best-effort; si el fichero no es una imagen legible, `imageWidth`/`imageHeight` quedan a `null` sin romper la auditoría.
-6. **`extractionMs`:** mide la llamada completa a `CodeExtractorInterface::extract()`. `cropMs` y `zbarMs` quedan a `0.0` como limitación documentada de la PoC.
+6. **`extractionMs`:** mide la llamada completa a `CodeExtractorInterface::extract()`.
 7. **Persistencia:** `config/logging.json` decide `enabled`, `file_path` y `include_raw_codes`. Si `enabled: false`, se inyecta `NullAuditLogger` y no se escribe nada.
 
 ## 5. Criterios de Aceptación

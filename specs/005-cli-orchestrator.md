@@ -21,6 +21,7 @@ No existe una capa de caso de uso separada: `ProcessCaptureCommand` contiene la 
    - **Argumentos y opciones soportadas:**
      - `target` (argumento opcional): Nombre o ruta de un archivo específico a procesar (ej. `sample_001.jpg`). Si se omite en modo `filesystem`, procesa todas las imágenes devueltas por `ImageSourceInterface::listImages()`; si la lista está vacía (p. ej. cámara), dispara una captura única.
      - `--format` (`table` | `json`, por defecto `table`): Permite imprimir una tabla visual en consola para pruebas humanas o un JSON limpio por stdout para integración con scripts o futuros sistemas.
+     - `--reference-date` (formato `Y-m-d`, opcional): Fecha de referencia para la validación de prefijo de año del pedido y la comprobación de caducidad. Si se omite, se usa la fecha actual del reloj inyectado. Útil para replay/debug de capturas pasadas y para tests deterministas.
      - **Formato `table`:** columnas `Image`, `Order`, `Status`, `Barcode`, `SKU`, `Batch`, `Expiry`, `Raw Data`, `Success`. Los productos se numeran `#1`, `#2`, etc. en la columna `Barcode` junto con sus tipos de simbología detectados (ej. `#1 EAN-13, DataMatrix`). La columna `Raw Data` muestra los datos crudos solo de códigos DataMatrix. En modo lote, se insertan filas `TableSeparator` para separar los resultados de múltiples imágenes.
    - `configDir` se recibe como parámetro del constructor (por defecto `'config'`); `bin/console` lo resuelve de los argumentos `--config-dir`/`-c`.
 3. **Códigos de salida estándar (Exit Codes):**
@@ -44,16 +45,17 @@ Script ejecutable PHP (`#!/usr/bin/env php`) que carga `vendor/autoload.php`, re
 
 **`ProcessCaptureCommand`** (Comando Symfony Console en `ScanOrderIa\Console`):
 - **Nombre del comando:** `scan:process`
-- **Constructor:** `public function __construct(?ImageSourceInterface $imageSource = null, ?CodeExtractorInterface $codeExtractor = null, ?OrderValidatorInterface $orderValidator = null, ?AuditLoggerInterface $auditLogger = null, string $configDir = 'config', ?CaptureAuditLogFactory $auditLogFactory = null);`
+- **Constructor:** `public function __construct(?ImageSourceInterface $imageSource = null, ?CodeExtractorInterface $codeExtractor = null, ?OrderValidatorInterface $orderValidator = null, ?AuditLoggerInterface $auditLogger = null, string $configDir = 'config', ?CaptureAuditLogFactory $auditLogFactory = null, ?ClockInterface $clock = null);`
+  - `$clock` (`Psr\Clock\ClockInterface`): reloj inyectable para tests deterministas y replay. Por defecto `SystemClock` (reloj real). Se propaga a todos los servicios construidos por `buildServices()` (`ImageSourceFactory`, `ExtractionFactory`, `OrderValidator`, `CaptureAuditLogFactory`), que lo usan para timestamps (`capturedAt`, `extractedAt`, `validatedAt`, audit `timestamp`) y como fallback de fecha de referencia.
   - Si se inyectan las cuatro dependencias de dominio, el comando las usa directamente (tests).
   - En caso contrario, construye todo el grafo de dependencias dentro del propio constructor a partir de `$configDir` (`buildServices()`): `ImageSourceFactory`, `ExtractionFactory`, `JsonOrderRepository`, `OrderValidator`, `JsonLinesAuditLogger`/`NullAuditLogger`. Si falla la configuración, guarda el error y lo informa en `execute()` con exit code `2`.
-- **Orquestación:** el método privado `processTarget(?string $specificTarget): PipelineExecutionResult` ejecuta captura, extracción, validación, timings y auditoría para cada target.
+- **Orquestación:** el método privado `processTarget(?string $specificTarget, ?\DateTimeImmutable $referenceDate = null): PipelineExecutionResult` ejecuta captura, extracción, validación, timings y auditoría para cada target. Si `$referenceDate` no es `null`, se pasa a `extract()` y `validate()` como override de la fecha de referencia del reloj.
 - **Resolución de targets:** integrada directamente en `execute()` (target explícito o listado mediante `ImageSourceInterface::listImages()`).
 
 ### 3.3. Resolución de configuración (`buildServices`)
 - `devices.json`, `extraction.json`, `logging.json` y `orders.json` se buscan en `$configDir`.
 - Si no existe `{configDir}/logging.json`, se usa `{projectRoot}/config/logging.json`.
-- Si no existe `{configDir}/orders.json`, se usa `tests/fixtures/orders.json`.
+- Si no existe `{configDir}/orders.json`, se lanza `RuntimeException` (obligatorio).
 - Las rutas relativas de `logging.file_path` se resuelven contra la raíz del proyecto.
 - `input_directory` de `devices.json` se resuelve contra la raíz del proyecto mediante `ImageSourceFactory::fromConfigFile($devicesConfigPath, $projectRoot)`.
 
@@ -66,9 +68,9 @@ Script ejecutable PHP (`#!/usr/bin/env php`) que carga `vendor/autoload.php`, re
 
 ### 4.1. Decisiones de implementación
 
-1. **Timings:** `captureMs`, `extractionMs`, `validationMs` y `totalMs` se miden con `hrtime(true)`. `cropMs` y `zbarMs` se mantienen a `0.0` como limitación documentada.
+1. **Timings:** `captureMs`, `extractionMs`, `validationMs` y `totalMs` se miden con `hrtime(true)`.
 2. **Salida JSON:** un `target` produce un objeto JSON; varios resultados producen un array. Los errores de captura se incluyen como entradas `capture_failed`, los de procesamiento como `processing_failed`.
-3. **Orden de pedidos:** si existe `{config-dir}/orders.json` se usa; si no, se usa `tests/fixtures/orders.json`.
+3. **Orden de pedidos:** `{config-dir}/orders.json` es obligatorio; si no existe, se lanza `RuntimeException`.
 4. **Auditoría:** toda extracción fallida deja entrada; ningún fallo de captura genera `CaptureAuditLog`.
 5. **Rutas relativas:** `input_directory` de `devices.json` y `file_path` de `logging.json` se resuelven contra la raíz del proyecto.
 6. **Campos JSON de extracción:** la salida incluye `image_file`, `order_number`, `order_code`, `products`, `status`, `is_success`, `error_message` y `discrepancies`. Los códigos de producto solo pueden ser `DataMatrix`, `EAN` o `CODE-128`; nunca QR, UPC ni otras simbologías prohibidas. Los códigos `CODE-128` se filtran mediante `isProductCode`: solo se aceptan los que contienen un GTIN válido o contenido GS1 parseable; las etiquetas de envío/tracking se excluyen.
@@ -78,6 +80,6 @@ Script ejecutable PHP (`#!/usr/bin/env php`) que carga `vendor/autoload.php`, re
 1. **Ejecución exitosa de extremo a extremo:** Al procesar `sample_005.jpg` con un pedido válido, devuelve `isSuccess === true`, `validationReport->status === ValidationStatus::VALID` y persiste 1 línea en el logger de auditoría.
 2. **Resiliencia ante fallo de extracción:** Si `CodeExtractorInterface` lanza `OrderCodeNotFoundException` en un target, el comando no propaga excepción no capturada; devuelve `isSuccess === false`, `errorMessage` poblado y registra la entrada fallida en `AuditLoggerInterface`.
 3. **Salida CLI en formato JSON (`--format=json`):** Ejecutar `scan:process sample_005.jpg --format=json` emite una cadena JSON decodificable sin texto extra en stdout y devuelve código de salida `0` si el pedido es válido.
-4. **Suite E2E sobre las 9 muestras reales:** Ejecutar `php bin/console scan:process` en modo offline procesa las 9 imágenes, genera 9 entradas en el fichero de auditoría y produce el informe consolidado. Estados esperados: 4 `valid`, 5 `invalid`.
+4. **Suite E2E sobre las 9 muestras reales:** Ejecutar `php bin/console scan:process` en modo offline procesa las 9 imágenes, genera 9 entradas en el fichero de auditoría y produce el informe consolidado. Estados esperados: 5 `valid` (`sample_005`–`sample_009`), 4 `invalid` (`sample_001`–`sample_004`). `ScanProcessTest` usa `--reference-date=2026-12-15` para tests deterministas independientes del reloj real.
 5. **Exit codes:** `0` si todas las capturas son válidas, `1` si alguna es inválida o falla, `2` para formato inválido o `--config-dir` inválido.
 6. **Cobertura actual:** `tests/Integration/Console/ScanProcessTest.php` cubre la salida JSON individual y el lote de 9 muestras.

@@ -15,7 +15,7 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 ## 2. Requisitos Funcionales
 1. **Desacoplamiento de la fuente de pedidos (`OrderRepositoryInterface`):**
    - El motor de validación no debe acoplarse a una base de datos concreta ni a un ERP específico.
-   - En esta Prueba de Concepto (PoC), la implementación será `JsonOrderRepository`, que lee los pedidos de prueba desde un archivo estructurado (`tests/fixtures/orders.json`), dejando preparada la interfaz para conectarse en el futuro a la API o base de datos del sistema de inventario del cliente.
+   - En esta Prueba de Concepto (PoC), la implementación será `JsonOrderRepository`, que lee los pedidos desde un archivo JSON (`orders.json` en el directorio de configuración; `config/orders.json` por defecto), dejando preparada la interfaz para conectarse en el futuro a la API o base de datos del sistema de inventario del cliente. Los tests copian `tests/fixtures/orders.json` a un directorio temporal.
 2. **Interpretación de códigos crudos de producto:**
    - Antes de validar, `OrderValidator` ejecuta `Gs1DeterministicParser::parseProducts($extractionResult->productCodes)`.
    - Solo se aceptan códigos de producto `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128`; cualquier otra simbología está prohibida y se ignora o rechaza según el contrato de Extracción.
@@ -40,7 +40,7 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 
 ## 3. Contrato Técnico (Interfaces, Config y DTOs)
 
-### 3.1. Esquema de Datos de Pedidos Mock (`tests/fixtures/orders.json`)
+### 3.1. Esquema de Datos de Pedidos (`config/orders.json`)
 ```json
 {
     "orders": {
@@ -145,5 +145,5 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 4. **Discrepancia de cantidad:** El pedido espera 2 unidades de SKU-A y solo se detecta 1. Devuelve `INVALID` con `QUANTITY_MISMATCH` (`expected: 2, actual: 1`).
 5. **Producto caducado:** El producto tiene `expirationDate = '2026-01-15'` y `referenceDate = '2026-12-13'`. Devuelve `INVALID` con `EXPIRED_PRODUCT` para ese SKU.
 6. **Integración con el parser GS1:** Un `ExtractionResult` con códigos GS1 crudos produce los `ExtractedProduct` esperados (SKU GTIN-14, lote, fechas); si los códigos no son GS1, el validador usa el dato crudo como SKU.
-7. **Validación integral E2E sobre las 9 muestras:** Al ejecutar el flujo completo desde las 9 imágenes de muestra (`sample_001`-`sample_009`) contra `tests/fixtures/orders.json`, los informes generados se comparan con los resultados esperados documentados en `tests/fixtures/ground_truth/README.md`. Resultado: 4 `valid`, 5 `invalid`, 0 `extraction_failed`.
+7. **Validación integral E2E sobre las 9 muestras:** Al ejecutar el flujo completo desde las 9 imágenes de muestra (`sample_001`-`sample_009`) con `--reference-date=2026-12-15` contra el `orders.json` del `configDir`, los informes generados se comparan con los resultados esperados documentados en `tests/fixtures/ground_truth/README.md`. Resultado: 5 `valid`, 4 `invalid`, 0 `extraction_failed`.
 8. **Canonicalización GTIN:** un SKU EAN-13 extraído de la captura coincide con una línea GTIN-14 del pedido, y viceversa, sin generar `MISSING_PRODUCT` ni `UNEXPECTED_PRODUCT`.

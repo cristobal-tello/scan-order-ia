@@ -1,6 +1,6 @@
 # Especificación 006: Extracción DataMatrix-First con Búsqueda Complementaria por ROI
 
-- **Estado:** Pendiente de implementación
+- **Estado:** Parcialmente implementado — ver sección 6
 - **Fase:** 6
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** Spec 002 (extracción base con coordenadas), Spec 003 (validación)
@@ -65,6 +65,8 @@ Identificar automáticamente los productos presentes en una imagen mediante la l
   4. **Tipo de simbología:** se priorizan EAN-13/EAN-8 para GTIN, CODE-128 para datos complementarios.
   5. **Validez del contenido:** GTIN con dígito de control válido.
   6. **Capacidad de proporcionar los campos faltantes.**
+
+> **Nota sobre coordenadas:** las posiciones de los códigos (`RawDecodedCode::$position`) usan píxeles absolutos de la imagen, mientras que `BoundingBox` usa coordenadas normalizadas `[0, 1]`. El ROI Calculator deberá trabajar directamente con las coordenadas en píxeles de `position`, no con `BoundingBox`.
 
 ### 2.5. Fase 5 — Integración de la información
 
@@ -147,11 +149,11 @@ Identificar automáticamente los productos presentes en una imagen mediante la l
 - `public array $conflicts` (`list<array{field: string, datamatrix_value: ?string, barcode_value: ?string}>`)
 
 **`RoiCalculator`** (servicio):
-- `calculateRoi(RawDecodedCode $anchor, int $imageWidth, int $imageHeight, float $expansionFactor): BoundingBox`
-- `expandRoi(BoundingBox $roi, float $newFactor, int $imageWidth, int $imageHeight): BoundingBox`
+- `calculateRoi(RawDecodedCode $anchor, int $imageWidth, int $imageHeight, float $expansionFactor): array` (devuelve rectángulo en píxeles `['x' => int, 'y' => int, 'width' => int, 'height' => int]`, no `BoundingBox` que usa coordenadas normalizadas)
+- `expandRoi(array $roi, float $newFactor, int $imageWidth, int $imageHeight): array`
 
 **`BarcodeProximityMatcher`** (servicio):
-- `findCandidates(RawDecodedCode $anchor, list<RawDecodedCode> $allCodes, BoundingBox $roi, float $orientationTolerance): list<RawDecodedCode>`
+- `findCandidates(RawDecodedCode $anchor, list<RawDecodedCode> $allCodes, array $roi, float $orientationTolerance): list<RawDecodedCode>`
 - `scoreCandidate(RawDecodedCode $anchor, RawDecodedCode $candidate): float` (0.0 = peor, 1.0 = mejor)
 
 **`DataMatrixFirstExtractor`** (implementación de `CodeExtractorInterface` — complementa `CodeExtractor`):
@@ -192,3 +194,31 @@ Identificar automáticamente los productos presentes en una imagen mediante la l
 8. **Campos configurables:** Cambiar `required_fields` en config altera qué productos son `COMPLETE` vs `PARTIAL`.
 9. **Sample 007:** Las dos cajas se identifican como `COMPLETE` con GTIN del EAN-13, lote y caducidad del Data Matrix, con procedencia correcta.
 10. **Sin OCR:** En ningún caso se usa reconocimiento óptico de caracteres.
+
+## 6. Estado de Implementación
+
+> **Actualizado 2026-12-16.** La idea central de esta spec (emparejamiento espacial DataMatrix–EAN) se implementó directamente en `Gs1DeterministicParser` (Spec 003) como parte de la fase 3, sin los contratos formales aquí descritos. A continuación se detalla qué partes están implementadas y cuáles quedan pendientes.
+
+### 6.1. Implementado (en `Gs1DeterministicParser`)
+
+| Concepto de la spec | Implementación real |
+|---|---|
+| Detección de DataMatrix y parseo GS1 (fases 1-2) | `Gs1ElementStringParser` parsea todos los AI descritos; `Gs1DeterministicParser::parseProducts()` separa DataMatrix GS1 de EAN planos |
+| Promoción de GTIN independientes (EAN planos) | Los EAN-13 sin envoltorio GS1 se promueven a entradas `gs1Entry` con GTIN normalizado |
+| Emparejamiento espacial DataMatrix sin GTIN ↔ EAN más cercano (fase 4 simplificada) | `findClosestUnpairedGtinEntry()` calcula distancia euclidiana entre centros de polígono (píxeles) y elige el GTIN no emparejado más cercano. Fallback a orden de aparición si faltan datos de posición |
+| Separación física de cajas idénticas | `arePhysicallySeparate()` / `findMergeIndex()` impide que dos cajas con mismo GTIN+lote+serial colapsen en un producto |
+| Normalización GTIN-14 y validación (fase 6) | `Gs1ElementStringParser::isValidGtin()` y `SkuNormalizer` |
+| Sin OCR | Correcto, no se usa OCR |
+
+### 6.2. No implementado (pendiente)
+
+| Concepto de la spec | Notas |
+|---|---|
+| Estados `ProductCompletionStatus` (`COMPLETE`, `PARTIAL`, `AMBIGUOUS`, `CONFLICT`, `UNREADABLE`) | No existen; los productos se devuelven como `ExtractedProduct` sin estado de completitud |
+| Evaluación de completitud configurable (fase 3) | No hay `required_fields` / `optional_fields` en config |
+| Bloque `product_extraction` en `config/extraction.json` | No existe; la configuración actual solo tiene `order_region`, `order_barcode` y `decoder` |
+| ROI con expansión progresiva (fase 4 completa) | No hay `RoiCalculator`; la proximidad se resuelve globalmente por distancia euclidiana mínima, no por recorte de ROI |
+| Orientación relativa y scoring de candidatos | No hay `BarcodeProximityMatcher` ni `scoreCandidate`; solo distancia centro-a-centro |
+| Detección de conflictos y ambigüedades (fase 5) | No se detectan; si un DataMatrix tiene GTIN y el EAN más cercano tiene otro, no se marca como `CONFLICT` |
+| Procedencia de campos (`FieldProvenance`, `FieldSource`) | No se rastrea el origen de cada campo |
+| `IdentifiedProduct`, `DataMatrixFirstExtractor`, `ExtractionResult::$identifiedProducts` | No existen; el pipeline usa `ExtractedProduct` y `ExtractionResult` sin estos campos |

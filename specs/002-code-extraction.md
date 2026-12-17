@@ -26,12 +26,12 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
    - `CodeExtractor` no interpreta ni agrupa los códigos de producto: devuelve la lista cruda `productCodes` (`list<RawDecodedCode>`). La normalización GS1 y la construcción de `ExtractedProduct` se realizan en `OrderValidator` (Spec 003).
    - `CodeExtractor` filtra cualquier simbología fuera de `DataMatrix`/`EAN`/`CODE-128`, aplica el filtro `isProductCode` para excluir códigos `CODE-128` que no sean GTIN válidos ni element strings GS1 parseables (ej. etiquetas de envío/tracking como `PS6DQH9800113390146020B`; solo se aceptan códigos `CODE-128` con contenido GTIN válido o GS1) y aplica `removeSubstringCodes()` para eliminar códigos cuyo `data` sea subcadena estricta de otro código (ej. un EAN-13 que aparece dentro de un DataMatrix GS1). Códigos con `data` idénticos (misma longitud) nunca se eliminan por este filtro, preservando códigos duplicados procedentes de cajas físicas distintas.
 3. **Decodificación determinista (ZXing-C++ vía Python):**
-   - `ZxingBarcodeDecoder` ejecuta `python3 bin/zxing-decode.py <imagen>` con un timeout configurable (`decoder.timeout_seconds`, por defecto `30`). El script usa `zxing-cpp` (Python bindings) limitado a las simbologías permitidas: `DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128` y `CODE-39` (este último solo para el pedido). Cualquier otro formato (QR, UPC, etc.) se rechaza con error. Devuelve JSON: `[{"symbology": "...", "data": "...", "position": [{"x": int, "y": int}, ...]}]`.
+   - `ZxingBarcodeDecoder` ejecuta `python3 bin/zxing-decode.py <imagen>` con un timeout configurable (`decoder.timeout_seconds`, por defecto `30`). El script usa `zxing-cpp` (Python bindings) limitado a las simbologías permitidas: `DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128` y `CODE-39` (este último solo para el pedido). Cualquier otro formato (QR, UPC, etc.) se rechaza con error. Devuelve JSON: `[{"symbology": "...", "data": "...", "position": {"topLeft": {"x": int, "y": int}, "topRight": {...}, "bottomRight": {...}, "bottomLeft": {...}}}]`.
    - Admite `--formats` para restringir simbologías permitidas y `--preprocess` para ejecutar dos pasadas en paralelo y fusionar resultados con deduplicación position-aware por `(symbology, data)`: códigos con idénticos `(symbology, data)` se conservan si la distancia entre sus centros de polígono excede el tamaño del código (ancho del bounding box), preservando códigos idénticos de cajas físicas distintas. Las pasadas son: (0) imagen original y (1) umbral adaptativo rápido con PIL (`BoxBlur` radio 40 + `ImageChops.subtract` offset 128). La imagen se normaliza a RGB antes de aplicar filtros PIL, evitando fallos con entradas RGBA. El preprocesado se usa tanto para el recorte de pedido como para la imagen completa y recupera códigos en capturas de bajo contraste o iluminación desigual (`sample_004`, `sample_007`, `sample_008`, `sample_009`).
-   - `centerY` de cada código es siempre `0` (mantenido por compatibilidad). El campo `position` de `RawDecodedCode` contiene las coordenadas de las esquinas del polígono reportadas por ZXing.
+   - El campo `position` de `RawDecodedCode` contiene las coordenadas de las esquinas del polígono reportadas por ZXing. El centro se calcula bajo demanda a partir de las cuatro esquinas en `Gs1DeterministicParser::codeCenter()`.
    - Para el recorte de `order_region` se usa `ImageCropperInterface` con Imagick.
 4. **Parser GS1 determinista (en `OrderValidator`):**
-   - `Gs1ElementStringParser` reconoce formatos entre paréntesis (`(01)...(10)...`), concatenados con separador GS (`\x1D`) y prefijos de identificador de simbología (`]d2`, `]Q3`, etc.). Normaliza GTIN a 14 dígitos y fechas `YYMMDD` a `YYYY-MM-DD` (siglo 2000-2099, día `00` -> `01`). Soporta AI 13 (fecha de envasado) y AI 15 (fecha de consumo preferente). `Gs1DeterministicParser` agrupa los códigos por GTIN y asocia EAN planos al GTIN ya detectado; nunca interpreta simbologías prohibidas como QR. `findMergeIndex` realiza una comprobación de separación física: cuando GTIN+batch+serial coinciden, verifica que los códigos no estén físicamente separados (distancia entre centros de polígono vs. ancho del código) antes de fusionarlos, evitando que cajas idénticas colapsen en un solo producto.
+   - `Gs1ElementStringParser` reconoce formatos entre paréntesis (`(01)...(10)...`), concatenados con separador GS (`\x1D`) y prefijos de identificador de simbología (`]d2`, `]Q3`, etc.). Normaliza GTIN a 14 dígitos y fechas `YYMMDD` a `YYYY-MM-DD` (siglo 2000-2099, día `00` -> `01`). Soporta AIs de longitud fija: `(01)` GTIN, `(02)` Content GTIN, `(11)` fabricación, `(12)` vencimiento due, `(13)` envasado, `(15)` consumo preferente, `(16)` venta hasta, `(17)` caducidad, `(20)` variante; y AIs de longitud variable: `(10)` lote, `(21)` serie. Los AIs `(02)`, `(12)`, `(16)` y `(20)` se parsean estructuralmente pero no se asignan a campos de salida. `Gs1DeterministicParser` agrupa los códigos por GTIN y asocia EAN planos al GTIN ya detectado; nunca interpreta simbologías prohibidas como QR. `findMergeIndex` realiza una comprobación de separación física: cuando GTIN+batch+serial coinciden, verifica que los códigos no estén físicamente separados (distancia entre centros de polígono vs. ancho del código) antes de fusionarlos, evitando que cajas idénticas colapsen en un solo producto.
      - **Promoción de GTIN:** los GTINs válidos independientes (ej. EAN-13 sin envoltorio GS1) se promueven a objetos `gs1Entry` para que códigos DataMatrix sin AI `(01)` puedan emparejarse con ellos.
      - **Emparejamiento por proximidad espacial:** cuando un DataMatrix tiene lote/caducidad pero no GTIN, `findClosestUnpairedGtinEntry` calcula la distancia euclidiana entre los centros de los polígonos de los códigos (a partir de los datos de `position`) para emparejarlo con la entrada GTIN no emparejada más cercana. Si los datos de posición no están disponibles, se recurre al emparejamiento por orden de aparición.
    - **`Gs1ParsedData`** (DTO `final class` con propiedades `readonly`): resultado de parsear un element string GS1 con `Gs1ElementStringParser`.
@@ -50,7 +50,6 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
      - `expirationDate`: Fecha de caducidad normalizada en formato ISO-8601 (`YYYY-MM-DD`).
      - `packagingDate`: Fecha de envasado normalizada en formato ISO-8601 (`YYYY-MM-DD`), derivada de AI 13.
      - `bestBeforeDate`: Fecha de consumo preferente normalizada en formato ISO-8601 (`YYYY-MM-DD`), derivada de AI 15.
-     - `extraAttributes`: Mapa clave-valor (`array<string, scalar>`) con otros datos relevantes.
 
 ## 3. Contrato Técnico (Interfaces, Config y DTOs)
 
@@ -87,18 +86,16 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
 **`RawDecodedCode`** (DTO `final class` con propiedades `readonly`):
 - `public string $symbology` (Solo `"DataMatrix"`, `"EAN-13"`, `"EAN-8"`, `"CODE-128"` para productos; `"CODE-39"` para el pedido. Simbologías prohibidas como `"QRCode"` nunca deben aparecer)
 - `public string $data` (Cadena exacta decodificada)
-- `public int $centerY` (Siempre `0`; mantenido por compatibilidad)
-- `public ?array $position` (Coordenadas de las esquinas del código detectado, `null` si el decodificador no las reporta. Formato: `['topLeft' => ['x' => int, 'y' => int], 'topRight' => ['x' => int, 'y' => int], 'bottomRight' => ['x' => int, 'y' => int], 'bottomLeft' => ['x' => int, 'y' => int]]` con las esquinas del polígono devuelto por ZXing)
+- `public ?array $position` (Coordenadas de las esquinas del código detectado, `null` si el decodificador no las reporta. Formato: `['topLeft' => ['x' => int, 'y' => int], 'topRight' => ['x' => int, 'y' => int], 'bottomRight' => ['x' => int, 'y' => int], 'bottomLeft' => ['x' => int, 'y' => int]]` con las esquinas del polígono devuelto por ZXing. Las coordenadas son en píxeles absolutos de la imagen)
 
 **`ExtractedProduct`** (DTO `final class` con propiedades `readonly`):
 - `public string $sku`
 - `public ?string $batchOrSerial`
 - `public ?string $manufacturingDate` (Formato `YYYY-MM-DD` o `null`)
 - `public ?string $expirationDate` (Formato `YYYY-MM-DD` o `null`)
+- `public array $rawCodes` (`list<RawDecodedCode>`, default `[]`)
 - `public ?string $packagingDate` (Fecha de envasado, formato `YYYY-MM-DD` o `null`, derivada de AI 13)
 - `public ?string $bestBeforeDate` (Fecha de consumo preferente, formato `YYYY-MM-DD` o `null`, derivada de AI 15)
-- `public array $rawCodes` (`list<RawDecodedCode>`)
-- `public array $extraAttributes` (`array<string, scalar>`)
 
 **`ExtractionResult`** (DTO `final class` con propiedades `readonly`):
 - `public string $orderNumber`
@@ -117,19 +114,28 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
 - Ejecuta `python3 bin/zxing-decode.py <imagen>` con timeout configurable, añadiendo `--formats` y `--preprocess` según los parámetros.
 - El script Python usa `zxingcpp.read_barcodes()` limitado a `DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128` y `CODE-39`, y devuelve JSON. Los formatos QR, UPC y demás están prohibidos y provocan error si se solicitan. El script devuelve datos de posición (`position`) para cada código detectado, con las coordenadas de las esquinas del polígono reportadas por ZXing.
 - Normaliza las simbologías de ZXing a las convenciones del proyecto (`"Code 39"` -> `"CODE-39"`, `"Data Matrix"` -> `"DataMatrix"`, etc.).
-- Devuelve `RawDecodedCode` con `centerY = 0` y `position` con las coordenadas de las esquinas cuando están disponibles.
+- Devuelve `RawDecodedCode` con `position` conteniendo las coordenadas de las esquinas del polígono en píxeles cuando están disponibles.
 
-**`OrderCodeValidator`:**
-- `public function requiredSymbology(): string;` (devuelve la simbología configurada para el código de pedido).
+**`OrderCodeValidatorInterface`:**
+- `public function requiredSymbology(): string;`
 - `public function findOrderCode(array $codes, ?\DateTimeImmutable $referenceDate = null): RawDecodedCode;`
-- Busca el primer código con la simbología configurada (`CODE-39`) cuyo prefijo coincida con el año de referencia o, dentro de la ventana de transición, con el año anterior. Si no existe, lanza `OrderCodeNotFoundException`.
+
+**`OrderCodeValidator`** (implementa `OrderCodeValidatorInterface`):
+- Constructor: `?string $requiredSymbology = null` (default `Symbology::CODE_39->value`; valida contra `Symbology::allFormats()`), `int $yearPrefixDigits = 2`, `int $transitionDays = 30`, `?ClockInterface $clock = null`.
+- Busca el primer código con la simbología configurada (`CODE-39`) cuyo prefijo coincida con el año de referencia o, dentro de la ventana de transición, con el año anterior. Si `$referenceDate` es `null`, usa `$this->clock->now()`. Si no existe código válido, lanza `OrderCodeNotFoundException`.
+
+**`ProductCodeFilterInterface`:**
+- `public function isProductCode(RawDecodedCode $code): bool;`
+
+**`Gs1ProductCodeFilter`** (implementa `ProductCodeFilterInterface`):
+- Acepta todo código que no sea `CODE-128`. Para `CODE-128`, acepta solo si `Gs1ElementStringParser::parse()` devuelve resultado no nulo o `isValidGtin()` es verdadero; rechaza etiquetas de envío/tracking.
 
 **`CodeExtractorInterface`:**
 - `public function extract(CapturedImage $image, ?\DateTimeImmutable $referenceDate = null): ExtractionResult;`
 
 **`CodeExtractor`:**
-- Constructor: `ImageCropperInterface $cropper`, `BarcodeDecoderInterface $decoder`, `OrderCodeValidator $orderValidator`, `BoundingBox $orderRegion`.
-- Flujo: recorta `orderRegion` y decodifica con `decoder` restringido a la simbología del pedido (`CODE-39`) y con preprocesado -> `OrderCodeValidator::findOrderCode()` -> decodifica la imagen completa con `decoder`, restringida exclusivamente a `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` y con preprocesado -> excluye de `productCodes` todo código cuyo `data` coincida con el del pedido y cualquier simbología no permitida -> aplica `isProductCode()` para filtrar códigos `CODE-128` que no sean GTIN válidos ni element strings GS1 parseables -> aplica `removeSubstringCodes()` -> devuelve `ExtractionResult`.
+- Constructor: `ImageCropperInterface $cropper`, `BarcodeDecoderInterface $decoder`, `OrderCodeValidatorInterface $orderValidator`, `BoundingBox $orderRegion`, `?ClockInterface $clock = null`, `ProductCodeFilterInterface $productCodeFilter = new Gs1ProductCodeFilter()`.
+- Flujo: recorta `orderRegion` y decodifica con `decoder` restringido a la simbología del pedido (`CODE-39`) y con preprocesado -> `OrderCodeValidatorInterface::findOrderCode()` -> decodifica la imagen completa con `decoder`, restringida a `Symbology::productFormats()` (`DataMatrix`/`EAN-13`/`EAN-8`/`CODE-128`) y con preprocesado -> excluye de `productCodes` todo código cuyo `data` coincida con el del pedido y cualquier simbología no permitida -> delega al `ProductCodeFilterInterface` inyectado el filtrado de `CODE-128` -> aplica `removeSubstringCodes()` -> devuelve `ExtractionResult` con `extractedAt` del `$clock` inyectado.
 - Limpia los temporales generados en un bloque `finally`.
 
 ## 4. Manejo de Errores y Casos Borde
