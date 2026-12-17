@@ -42,7 +42,7 @@ final class ExtractionConfig
             throw new InvalidConfigException(sprintf('order_region.y (%.2f) + order_region.height (%.2f) exceeds 1.0.', $this->orderRegionY, $this->orderRegionHeight));
         }
 
-        $this->orderBarcodeSymbology = $this->nonEmptyString($data, 'order_barcode.symbology');
+        $this->orderBarcodeSymbology = $this->validSymbology($data, 'order_barcode.symbology');
         $this->yearPrefixDigits = $this->positiveInt($data, 'order_barcode.year_prefix_digits');
         $this->transitionDays = $this->nonNegativeInt($data, 'order_barcode.transition_days_into_new_year');
 
@@ -138,6 +138,23 @@ final class ExtractionConfig
 
         if (!is_int($value) || $value <= 0) {
             throw new InvalidConfigException(sprintf('Config key "%s" must be a positive integer, got %s.', $dotPath, var_export($value, true)));
+        }
+
+        return $value;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function validSymbology(array $data, string $dotPath): string
+    {
+        $value = $this->nonEmptyString($data, $dotPath);
+        $valid = Symbology::allFormats();
+
+        if (!in_array($value, $valid, true)) {
+            throw new InvalidConfigException(
+                sprintf('Config key "%s" must be a valid symbology (%s), got "%s".', $dotPath, implode(', ', $valid), $value)
+            );
         }
 
         return $value;

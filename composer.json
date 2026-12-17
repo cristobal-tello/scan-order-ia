@@ -7,6 +7,7 @@
         "php": "^8.1",
         "ext-imagick": "*",
         "ext-json": "*",
+        "psr/clock": "^1.0",
         "symfony/console": "^6.4",
         "symfony/process": "^6.4"
     },

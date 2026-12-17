@@ -10,11 +10,8 @@ interface BarcodeDecoderInterface
      * Decodes barcodes in the given image.
      * Implementations may run several passes and must deduplicate by (symbology, data).
      *
-     * Allowed: CODE-39 (order code), DataMatrix, EAN-13, EAN-8 and CODE-128
-     * (product codes).
-     *
-     * @param string[]|null $formats Restrict to these allowed symbology names
-     *                               (null = all allowed formats).
+     * @param string[]|null $formats Restrict to these symbology names (must be
+     *                               valid Symbology values). null = all allowed.
      * @return list<RawDecodedCode>
      */
     public function decode(

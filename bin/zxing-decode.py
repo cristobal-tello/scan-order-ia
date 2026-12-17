@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Decode barcodes from an image using zxing-cpp. Outputs JSON to stdout.
 
-Allowed symbologies: CODE-39 (order number), DataMatrix, EAN-13, EAN-8,
-CODE-128 (products).
+Allowed symbologies are defined in FORMAT_MAP. PHP validates formats before
+invoking this script; FORMAT_MAP is the Python-side mapping to zxingcpp enums.
 
 With --preprocess, runs two internal passes concurrently and merges results:
   0. Original image
@@ -16,8 +16,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageChops, ImageFilter
 import zxingcpp
-
-ALLOWED_FORMATS = ("DataMatrix", "EAN-13", "EAN-8", "CODE-39", "CODE-128")
 
 FORMAT_MAP = {
     "DataMatrix": zxingcpp.BarcodeFormat.DataMatrix,
@@ -34,7 +32,7 @@ def parse_formats(formats_str):
         name = name.strip()
         fmt = FORMAT_MAP.get(name)
         if fmt is None:
-            allowed = ", ".join(ALLOWED_FORMATS)
+            allowed = ", ".join(FORMAT_MAP)
             print(
                 f"Format not allowed: {name} (allowed: {allowed})",
                 file=sys.stderr,
@@ -134,7 +132,7 @@ args = parser.parse_args()
 # Normalise to RGB so PIL filters work for RGBA/RGB inputs (e.g. sample_006).
 img = Image.open(args.image).convert("RGB")
 requested_formats = parse_formats(
-    args.formats if args.formats else ",".join(ALLOWED_FORMATS)
+    args.formats if args.formats else ",".join(FORMAT_MAP)
 )
 seen = {}
 

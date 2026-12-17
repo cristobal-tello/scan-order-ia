@@ -4,23 +4,29 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Validation;
 
+use Psr\Clock\ClockInterface;
+use ScanOrderIa\Clock\SystemClock;
 use ScanOrderIa\Extraction\ExtractedProduct;
 use ScanOrderIa\Extraction\ExtractionResult;
 use ScanOrderIa\Extraction\Gs1DeterministicParser;
 
 final class OrderValidator implements OrderValidatorInterface
 {
+    private readonly ClockInterface $clock;
+
     public function __construct(
         private readonly OrderRepositoryInterface $orderRepository,
         private readonly Gs1DeterministicParser $productParser = new Gs1DeterministicParser(),
+        ?ClockInterface $clock = null,
     ) {
+        $this->clock = $clock ?? new SystemClock();
     }
 
     public function validate(
         ExtractionResult $extractionResult,
         ?\DateTimeImmutable $referenceDate = null,
     ): ValidationReport {
-        $referenceDate ??= new \DateTimeImmutable();
+        $referenceDate ??= $this->clock->now();
         $referenceDay = $referenceDate->format('Y-m-d');
 
         // Parse raw codes into structured products
@@ -43,7 +49,7 @@ final class OrderValidator implements OrderValidatorInterface
                         context: ['order_number' => $extractionResult->orderNumber],
                     ),
                 ],
-                validatedAt: new \DateTimeImmutable(),
+                validatedAt: $this->clock->now(),
             );
         }
 
@@ -148,7 +154,7 @@ final class OrderValidator implements OrderValidatorInterface
             orderNumber: $order->orderNumber,
             extractedProducts: $products,
             discrepancies: $discrepancies,
-            validatedAt: new \DateTimeImmutable(),
+            validatedAt: $this->clock->now(),
             expectedUnits: $expectedUnits,
             matchedUnits: $matchedUnits,
             expectedOrder: $order,

@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Capture;
 
+use Psr\Clock\ClockInterface;
 use ScanOrderIa\Capture\Exception\CaptureException;
+use ScanOrderIa\Clock\SystemClock;
 
 final class FilesystemImageSource implements ImageSourceInterface
 {
+    private readonly ClockInterface $clock;
+
     /**
      * @param string[] $allowedExtensions
      */
@@ -15,7 +19,9 @@ final class FilesystemImageSource implements ImageSourceInterface
         private readonly string $deviceName,
         private readonly string $inputDirectory,
         private readonly array $allowedExtensions = ['jpg', 'jpeg', 'png'],
+        ?ClockInterface $clock = null,
     ) {
+        $this->clock = $clock ?? new SystemClock();
     }
 
     public function getDeviceName(): string
@@ -104,7 +110,7 @@ final class FilesystemImageSource implements ImageSourceInterface
                 path: $realPath,
                 deviceName: $this->deviceName,
                 mimeType: $mimeType,
-                capturedAt: new \DateTimeImmutable(),
+                capturedAt: $this->clock->now(),
             );
         }
 
@@ -124,7 +130,7 @@ final class FilesystemImageSource implements ImageSourceInterface
             path: $selectedPath,
             deviceName: $this->deviceName,
             mimeType: $mimeType,
-            capturedAt: new \DateTimeImmutable(),
+            capturedAt: $this->clock->now(),
         );
     }
 }

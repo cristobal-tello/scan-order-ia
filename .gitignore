@@ -4,3 +4,5 @@
 .env
 .phpunit.result.cache
 .gemini/
+__pycache__/
+/tests/fixtures/samples/

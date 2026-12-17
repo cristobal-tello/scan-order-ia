@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Telemetry;
 
+use Psr\Clock\ClockInterface;
 use ScanOrderIa\Capture\CapturedImage;
+use ScanOrderIa\Clock\SystemClock;
 use ScanOrderIa\Extraction\ExtractedProduct;
 use ScanOrderIa\Extraction\ExtractionResult;
 use ScanOrderIa\Validation\DiscrepancyType;
@@ -15,10 +17,14 @@ use ScanOrderIa\Validation\ValidationReport;
 final class CaptureAuditLogFactory
 {
     private readonly MetricsCalculator $metrics;
+    private readonly ClockInterface $clock;
 
-    public function __construct(?MetricsCalculator $metrics = null)
-    {
+    public function __construct(
+        ?MetricsCalculator $metrics = null,
+        ?ClockInterface $clock = null,
+    ) {
         $this->metrics = $metrics ?? new MetricsCalculator();
+        $this->clock = $clock ?? new SystemClock();
     }
 
     public function create(
@@ -47,7 +53,7 @@ final class CaptureAuditLogFactory
 
         return new CaptureAuditLog(
             executionId: bin2hex(random_bytes(16)),
-            timestamp: new \DateTimeImmutable(),
+            timestamp: $this->clock->now(),
             imageFile: basename($image->path),
             deviceName: $image->deviceName,
             orderNumber: $extraction?->orderNumber,

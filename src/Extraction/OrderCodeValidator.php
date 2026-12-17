@@ -4,15 +4,30 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Extraction;
 
+use Psr\Clock\ClockInterface;
+use ScanOrderIa\Clock\SystemClock;
 use ScanOrderIa\Extraction\Exception\OrderCodeNotFoundException;
 
-final class OrderCodeValidator
+final class OrderCodeValidator implements OrderCodeValidatorInterface
 {
+    private readonly ClockInterface $clock;
+    private readonly string $requiredSymbology;
+
     public function __construct(
-        private readonly string $requiredSymbology = 'CODE-39',
+        ?string $requiredSymbology = null,
         private readonly int $yearPrefixDigits = 2,
         private readonly int $transitionDays = 30,
+        ?ClockInterface $clock = null,
     ) {
+        $requiredSymbology ??= Symbology::CODE_39->value;
+        $validSymbologies = Symbology::allFormats();
+        if (!in_array($requiredSymbology, $validSymbologies, true)) {
+            throw new \InvalidArgumentException(
+                sprintf('Invalid order symbology "%s"; valid: %s', $requiredSymbology, implode(', ', $validSymbologies))
+            );
+        }
+        $this->requiredSymbology = $requiredSymbology;
+        $this->clock = $clock ?? new SystemClock();
     }
 
     public function requiredSymbology(): string
@@ -28,7 +43,7 @@ final class OrderCodeValidator
      */
     public function findOrderCode(array $codes, ?\DateTimeImmutable $referenceDate = null): RawDecodedCode
     {
-        $ref = $referenceDate ?? new \DateTimeImmutable();
+        $ref = $referenceDate ?? $this->clock->now();
         $allowedPrefixes = $this->computeAllowedPrefixes($ref);
 
         foreach ($codes as $code) {

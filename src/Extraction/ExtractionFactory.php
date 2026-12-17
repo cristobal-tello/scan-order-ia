@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Extraction;
 
+use Psr\Clock\ClockInterface;
+
 final class ExtractionFactory
 {
-    public static function fromConfigFile(string $configPath): CodeExtractor
+    public static function fromConfigFile(string $configPath, ?ClockInterface $clock = null): CodeExtractor
     {
         $config = ExtractionConfig::fromFile($configPath);
 
@@ -21,6 +23,7 @@ final class ExtractionFactory
                 requiredSymbology: $config->orderBarcodeSymbology,
                 yearPrefixDigits: $config->yearPrefixDigits,
                 transitionDays: $config->transitionDays,
+                clock: $clock,
             ),
             orderRegion: new BoundingBox(
                 x: $config->orderRegionX,
@@ -28,6 +31,7 @@ final class ExtractionFactory
                 width: $config->orderRegionWidth,
                 height: $config->orderRegionHeight,
             ),
+            clock: $clock,
         );
     }
 }

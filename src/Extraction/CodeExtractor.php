@@ -4,23 +4,23 @@ declare(strict_types=1);
 
 namespace ScanOrderIa\Extraction;
 
+use Psr\Clock\ClockInterface;
 use ScanOrderIa\Capture\CapturedImage;
+use ScanOrderIa\Clock\SystemClock;
 
 final class CodeExtractor implements CodeExtractorInterface
 {
-    /**
-     * Product symbologies allowed by domain rule.
-     *
-     * @var list<string>
-     */
-    private const PRODUCT_SYMBOLOGIES = ['DataMatrix', 'EAN-13', 'EAN-8', 'CODE-128'];
+    private readonly ClockInterface $clock;
 
     public function __construct(
         private readonly ImageCropperInterface $cropper,
         private readonly BarcodeDecoderInterface $decoder,
-        private readonly OrderCodeValidator $orderValidator,
+        private readonly OrderCodeValidatorInterface $orderValidator,
         private readonly BoundingBox $orderRegion,
+        ?ClockInterface $clock = null,
+        private readonly ProductCodeFilterInterface $productCodeFilter = new Gs1ProductCodeFilter(),
     ) {
+        $this->clock = $clock ?? new SystemClock();
     }
 
     public function extract(CapturedImage $image, ?\DateTimeImmutable $referenceDate = null): ExtractionResult
@@ -43,15 +43,16 @@ final class CodeExtractor implements CodeExtractorInterface
             // (DataMatrix and EAN), original + adaptive threshold.
             $allCodes = $this->decoder->decode(
                 $image->path,
-                formats: self::PRODUCT_SYMBOLOGIES,
+                formats: Symbology::productFormats(),
                 preprocess: true,
             );
 
+            $filter = $this->productCodeFilter;
             $productCodes = array_values(array_filter(
                 $allCodes,
                 static fn (RawDecodedCode $c): bool => $c->data !== $orderCode->data
-                    && in_array($c->symbology, self::PRODUCT_SYMBOLOGIES, true)
-                    && self::isProductCode($c),
+                    && in_array($c->symbology, Symbology::productFormats(), true)
+                    && $filter->isProductCode($c),
             ));
 
             // Remove codes whose data is a substring of another code (e.g. an
@@ -62,7 +63,7 @@ final class CodeExtractor implements CodeExtractorInterface
                 orderNumber: $orderCode->data,
                 rawOrderCode: $orderCode,
                 productCodes: $productCodes,
-                extractedAt: new \DateTimeImmutable(),
+                extractedAt: $this->clock->now(),
             );
         } finally {
             foreach ($tempFiles as $file) {
@@ -71,26 +72,6 @@ final class CodeExtractor implements CodeExtractorInterface
                 }
             }
         }
-    }
-
-    /**
-     * CODE-128 codes that are not valid GTINs and not GS1 element strings are
-     * likely shipping/tracking labels, not product codes.
-     */
-    private static function isProductCode(RawDecodedCode $code): bool
-    {
-        if ($code->symbology !== 'CODE-128') {
-            return true;
-        }
-
-        $data = trim($code->data);
-
-        // GS1-128 (starts with AI) or valid GTIN → product code
-        if (Gs1ElementStringParser::parse($data) !== null) {
-            return true;
-        }
-
-        return Gs1ElementStringParser::isValidGtin($data);
     }
 
     /**
