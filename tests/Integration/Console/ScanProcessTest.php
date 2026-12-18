@@ -69,15 +69,15 @@ final class ScanProcessTest extends TestCase
 
         $decoded = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($decoded);
-        self::assertCount(9, $decoded);
+        self::assertCount(25, $decoded);
 
         $statuses = array_map(static fn (array $entry): string => (string) $entry['status'], $decoded);
-        self::assertSame(5, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
-        self::assertSame(4, count(array_filter($statuses, static fn (string $status): bool => $status === 'invalid')));
+        self::assertSame(13, count(array_filter($statuses, static fn (string $status): bool => $status === 'valid')));
+        self::assertSame(12, count(array_filter($statuses, static fn (string $status): bool => $status === 'invalid')));
 
         $logLines = file($configDir . '/audit.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         self::assertNotFalse($logLines);
-        self::assertCount(9, $logLines);
+        self::assertCount(25, $logLines);
 
         foreach ($logLines as $line) {
             $entry = json_decode($line, true, 512, JSON_THROW_ON_ERROR);

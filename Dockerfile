@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
     && pecl install imagick \
     && docker-php-ext-enable imagick \
-    && python3 -m pip install --break-system-packages zxing-cpp \
+    && python3 -m pip install --break-system-packages zxing-cpp==3.2.2 \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && git config --system --add safe.directory '*'
 

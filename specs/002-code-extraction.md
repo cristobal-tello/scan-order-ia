@@ -1,6 +1,6 @@
 # Especificación 002: Extracción de Códigos (ZXing-C++)
 
-- **Estado:** Implementado / Verificado en modo offline. 9/9 muestras extraen código de pedido.
+- **Estado:** Implementado / Verificado en modo offline. Las 25 muestras (9 originales + 16 adicionales) extraen código de pedido.
 - **Fase:** 2
 - **Módulo:** `ScanOrderIa\Extraction`
 - **Depende de:** `ScanOrderIa\Capture\CapturedImage` (Spec 001)
@@ -24,10 +24,10 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
    - Solo se admiten como códigos de producto las simbologías `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128`; pueden aparecer en cualquiera de los cuatro cuadrantes (arriba-izquierda, arriba-derecha, abajo-izquierda o abajo-derecha), excluyendo el código de pedido validado.
    - En cada producto, el `DataMatrix` y el `EAN` están siempre próximos entre sí (misma caja). Esta proximidad permite asociarlos espacialmente en la validación sin depender de que el `DataMatrix` incluya `(01)`.
    - `CodeExtractor` no interpreta ni agrupa los códigos de producto: devuelve la lista cruda `productCodes` (`list<RawDecodedCode>`). La normalización GS1 y la construcción de `ExtractedProduct` se realizan en `OrderValidator` (Spec 003).
-   - `CodeExtractor` filtra cualquier simbología fuera de `DataMatrix`/`EAN`/`CODE-128`, aplica el filtro `isProductCode` para excluir códigos `CODE-128` que no sean GTIN válidos ni element strings GS1 parseables (ej. etiquetas de envío/tracking como `PS6DQH9800113390146020B`; solo se aceptan códigos `CODE-128` con contenido GTIN válido o GS1) y aplica `removeSubstringCodes()` para eliminar códigos cuyo `data` sea subcadena estricta de otro código (ej. un EAN-13 que aparece dentro de un DataMatrix GS1). Códigos con `data` idénticos (misma longitud) nunca se eliminan por este filtro, preservando códigos duplicados procedentes de cajas físicas distintas.
+   - `CodeExtractor` filtra cualquier simbología no habilitada en `enabledProductSymbologies` (configurable en `product_symbologies` de `extraction.json`), aplica el filtro `isProductCode` para excluir códigos `CODE-128` y `DataMatrix` que no sean GTIN válidos ni element strings GS1 parseables (ej. etiquetas de envío/tracking, DataMatrix no-GS1 como `ynpnsltlhqr - 250924`; los `EAN` pasan sin filtro) y aplica `removeSubstringCodes()` para eliminar códigos cuyo `data` sea subcadena estricta de otro código (ej. un EAN-13 que aparece dentro de un DataMatrix GS1). Códigos con `data` idénticos (misma longitud) nunca se eliminan por este filtro, preservando códigos duplicados procedentes de cajas físicas distintas.
 3. **Decodificación determinista (ZXing-C++ vía Python):**
    - `ZxingBarcodeDecoder` ejecuta `python3 bin/zxing-decode.py <imagen>` con un timeout configurable (`decoder.timeout_seconds`, por defecto `30`). El script usa `zxing-cpp` (Python bindings) limitado a las simbologías permitidas: `DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128` y `CODE-39` (este último solo para el pedido). Cualquier otro formato (QR, UPC, etc.) se rechaza con error. Devuelve JSON: `[{"symbology": "...", "data": "...", "position": {"topLeft": {"x": int, "y": int}, "topRight": {...}, "bottomRight": {...}, "bottomLeft": {...}}}]`.
-   - Admite `--formats` para restringir simbologías permitidas y `--preprocess` para ejecutar dos pasadas en paralelo y fusionar resultados con deduplicación position-aware por `(symbology, data)`: códigos con idénticos `(symbology, data)` se conservan si la distancia entre sus centros de polígono excede el tamaño del código (ancho del bounding box), preservando códigos idénticos de cajas físicas distintas. Las pasadas son: (0) imagen original y (1) umbral adaptativo rápido con PIL (`BoxBlur` radio 40 + `ImageChops.subtract` offset 128). La imagen se normaliza a RGB antes de aplicar filtros PIL, evitando fallos con entradas RGBA. El preprocesado se usa tanto para el recorte de pedido como para la imagen completa y recupera códigos en capturas de bajo contraste o iluminación desigual (`sample_004`, `sample_007`, `sample_008`, `sample_009`).
+   - Admite `--formats` para restringir simbologías permitidas y `--preprocess` para ejecutar tres pasadas en paralelo y fusionar resultados con deduplicación position-aware por `(symbology, data)`: códigos con idénticos `(symbology, data)` se conservan si la distancia entre sus centros de polígono excede el tamaño del código (ancho del bounding box), preservando códigos idénticos de cajas físicas distintas. Las pasadas son: (0) imagen original, (1) umbral adaptativo rápido con PIL (`BoxBlur` radio 40 + `ImageChops.subtract` offset 128) y (2) escala de grises invertida con `try_denoise=True`, que recupera códigos pequeños impresos en polaridad clara sobre fondo oscuro (ej. el Data Matrix izquierdo de `sample_4464`). La imagen se normaliza a RGB antes de aplicar filtros PIL, evitando fallos con entradas RGBA. El preprocesado se usa tanto para el recorte de pedido como para la imagen completa y recupera códigos en capturas de bajo contraste, iluminación desigual o polaridad invertida (`sample_004`, `sample_007`, `sample_008`, `sample_009`, `sample_4464`).
    - El campo `position` de `RawDecodedCode` contiene las coordenadas de las esquinas del polígono reportadas por ZXing. El centro se calcula bajo demanda a partir de las cuatro esquinas en `Gs1DeterministicParser::codeCenter()`.
    - Para el recorte de `order_region` se usa `ImageCropperInterface` con Imagick.
 4. **Parser GS1 determinista (en `OrderValidator`):**
@@ -67,11 +67,19 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
         "year_prefix_digits": 2,
         "transition_days_into_new_year": 30
     },
+    "product_symbologies": {
+        "DataMatrix": true,
+        "EAN-13": true,
+        "EAN-8": true,
+        "CODE-128": false
+    },
     "decoder": {
         "timeout_seconds": 30
     }
 }
 ```
+
+> **`product_symbologies`** (opcional): mapa de simbologías de producto con un booleano para habilitar/deshabilitar cada una. Si la sección no existe, todas las simbologías de producto quedan habilitadas (retrocompatible). Si la sección existe, **debe listar todas** las simbologías de producto (`DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128`); omitir alguna es un error de configuración (`InvalidConfigException`). Al menos una debe estar habilitada. `CODE-128` está deshabilitado en `config/extraction.json` para excluir etiquetas de envío/tracking.
 
 ### 3.2. Contratos PHP (namespace `ScanOrderIa\Extraction`)
 
@@ -107,7 +115,7 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
 - `public function crop(string $imagePath, BoundingBox $region): string;` (Devuelve ruta a imagen temporal recortada).
 
 **`BarcodeDecoderInterface`:**
-- `public function decode(string $imagePath, ?array $formats = null, bool $preprocess = false): array;` (Devuelve `list<RawDecodedCode>`. La deduplicación es position-aware y se realiza en el script Python (`bin/zxing-decode.py`), no en PHP: códigos con idénticos `(symbology, data)` se conservan si la distancia entre sus centros excede el tamaño del código, preservando códigos idénticos de cajas físicas distintas. `$formats` es una lista de simbologías permitidas (`DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128`, `CODE-39`) o `null` para todas las permitidas; las simbologías prohibidas se rechazan. `$preprocess` activa la pasada de umbral adaptativo).
+- `public function decode(string $imagePath, ?array $formats = null, bool $preprocess = false): array;` (Devuelve `list<RawDecodedCode>`. La deduplicación es position-aware y se realiza en el script Python (`bin/zxing-decode.py`), no en PHP: códigos con idénticos `(symbology, data)` se conservan si la distancia entre sus centros excede el tamaño del código, preservando códigos idénticos de cajas físicas distintas. `$formats` es una lista de simbologías permitidas (`DataMatrix`, `EAN-13`, `EAN-8`, `CODE-128`, `CODE-39`) o `null` para todas las permitidas; las simbologías prohibidas se rechazan. `$preprocess` activa las pasadas de preprocesado: umbral adaptativo e inversión en escala de grises con denoise).
 - Implementación única: `ZxingBarcodeDecoder`.
 
 **`ZxingBarcodeDecoder`:**
@@ -128,14 +136,16 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
 - `public function isProductCode(RawDecodedCode $code): bool;`
 
 **`Gs1ProductCodeFilter`** (implementa `ProductCodeFilterInterface`):
-- Acepta todo código que no sea `CODE-128`. Para `CODE-128`, acepta solo si `Gs1ElementStringParser::parse()` devuelve resultado no nulo o `isValidGtin()` es verdadero; rechaza etiquetas de envío/tracking.
+- Para `EAN-13` y `EAN-8`: acepta siempre (son GTINs por definición).
+- Para `CODE-128` y `DataMatrix`: acepta solo si `Gs1ElementStringParser::parse()` devuelve resultado no nulo o `isValidGtin()` es verdadero; rechaza etiquetas de envío/tracking y DataMatrix no-GS1 (ej. etiquetas internas tipo `ynpnsltlhqr - 250924`).
 
 **`CodeExtractorInterface`:**
 - `public function extract(CapturedImage $image, ?\DateTimeImmutable $referenceDate = null): ExtractionResult;`
 
 **`CodeExtractor`:**
-- Constructor: `ImageCropperInterface $cropper`, `BarcodeDecoderInterface $decoder`, `OrderCodeValidatorInterface $orderValidator`, `BoundingBox $orderRegion`, `?ClockInterface $clock = null`, `ProductCodeFilterInterface $productCodeFilter = new Gs1ProductCodeFilter()`.
-- Flujo: recorta `orderRegion` y decodifica con `decoder` restringido a la simbología del pedido (`CODE-39`) y con preprocesado -> `OrderCodeValidatorInterface::findOrderCode()` -> decodifica la imagen completa con `decoder`, restringida a `Symbology::productFormats()` (`DataMatrix`/`EAN-13`/`EAN-8`/`CODE-128`) y con preprocesado -> excluye de `productCodes` todo código cuyo `data` coincida con el del pedido y cualquier simbología no permitida -> delega al `ProductCodeFilterInterface` inyectado el filtrado de `CODE-128` -> aplica `removeSubstringCodes()` -> devuelve `ExtractionResult` con `extractedAt` del `$clock` inyectado.
+- Constructor: `ImageCropperInterface $cropper`, `BarcodeDecoderInterface $decoder`, `OrderCodeValidatorInterface $orderValidator`, `BoundingBox $orderRegion`, `?ClockInterface $clock = null`, `ProductCodeFilterInterface $productCodeFilter = new Gs1ProductCodeFilter()`, `?array $enabledProductSymbologies = null`.
+- `$enabledProductSymbologies` (`list<string>|null`): lista de simbologías de producto activas. Si es `null`, se usan todas (`Symbology::productFormats()`). Se configura en `product_symbologies` de `extraction.json` y se propaga desde `ExtractionFactory`.
+- Flujo: recorta `orderRegion` y decodifica con `decoder` restringido a la simbología del pedido (`CODE-39`) y con preprocesado -> `OrderCodeValidatorInterface::findOrderCode()` -> decodifica la imagen completa con `decoder`, restringida a `enabledProductSymbologies` y con preprocesado -> excluye de `productCodes` todo código cuyo `data` coincida con el del pedido y cualquier simbología no habilitada -> delega al `ProductCodeFilterInterface` inyectado el filtrado de `CODE-128` y `DataMatrix` -> aplica `removeSubstringCodes()` -> devuelve `ExtractionResult` con `extractedAt` del `$clock` inyectado.
 - Limpia los temporales generados en un bloque `finally`.
 
 ## 4. Manejo de Errores y Casos Borde
@@ -153,6 +163,6 @@ Detectar y decodificar los códigos permitidos presentes en una captura de encua
 3. **Deduplicación de subcadenas:** Un código cuyo `data` sea subcadena de otro código (ej. un EAN-13 dentro de un Data Matrix GS1) se elimina con `removeSubstringCodes()`.
 4. **Simbologías permitidas y prohibidas:** El decoder solo devuelve `DataMatrix`, `EAN` (`EAN-13`/`EAN-8`) y `CODE-128` para productos y `CODE-39` para el pedido. Un intento de decodificar QR, UPC o cualquier otra simbología se rechaza; `productCodes` nunca contiene simbologías prohibidas.
 5. **Proximidad DataMatrix-EAN:** En cada producto, el `DataMatrix` y el `EAN` están siempre en la misma caja y próximos entre sí (invariante de dominio, base de la asociación espacial).
-6. **Preprocesado adaptativo:** Un código de pedido o de producto ilegible en la pasada original se recupera con la pasada paralela de umbral adaptativo (ej. `sample_004`, `sample_007`, `sample_008`, `sample_009`).
+6. **Preprocesado adaptativo e invertido:** Un código de pedido o de producto ilegible en la pasada original se recupera con las pasadas paralelas de umbral adaptativo o de inversión con denoise (ej. `sample_004`, `sample_007`, `sample_008`, `sample_009`, `sample_4464`).
 7. **Códigos de producto repartidos en distintos cuadrantes:** Se devuelven todos los códigos crudos situados en cualquiera de los 4 cuadrantes, sin interpretarlos.
-6. **Regresión sobre las 9 muestras reales:** `tests/Integration/Extraction/DeterministicRegressionTest.php` verifica 8 muestras (excluye `sample_008`). Las 9 muestras extraen código de pedido; los estados esperados se documentan en `tests/fixtures/ground_truth/README.md`.
+8. **Regresión sobre las muestras reales:** `tests/Integration/Extraction/DeterministicRegressionTest.php` verifica 8 muestras originales (excluye `sample_008`). Las 25 muestras extraen código de pedido. Los estados esperados se documentan en `tests/fixtures/ground_truth/README.md`.

@@ -143,6 +143,7 @@ final class CaptureAuditLogFactory
         $entries = [];
 
         foreach ($groups as $normalizedSku => $units) {
+            $normalizedSku = (string) $normalizedSku;
             $line = $expectedLines[$normalizedSku] ?? null;
             $expectedQuantity = $line?->quantity ?? 0;
             $detectedQuantity = count($units);
@@ -169,6 +170,7 @@ final class CaptureAuditLogFactory
         }
 
         foreach ($expectedLines as $normalizedSku => $line) {
+            $normalizedSku = (string) $normalizedSku;
             if (isset($groups[$normalizedSku])) {
                 continue;
             }

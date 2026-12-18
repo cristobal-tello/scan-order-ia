@@ -50,7 +50,7 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
             "lines": [
                 {
                     "sku": "00730822254878",
-                    "quantity": 1,
+                    "quantity": 3,
                     "expected_batch": "C4101956",
                     "expected_expiration_date": "2033-05-31",
                     "expected_manufacturing_date": "2026-06-06"
@@ -60,6 +60,8 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
     }
 }
 ```
+
+> El fixture `tests/fixtures/orders.json` contiene 18 pedidos que cubren las 25 muestras de `tests/fixtures/samples/`. Los batch values de las 9 órdenes originales están curados para coincidir con la salida del parser GS1 (sin sufijo AI 8014). Los pedidos con SKU duplicado con distintos lotes (ej. `262160459`) usan `expected_batch: null` para evitar falsos `BATCH_MISMATCH`.
 
 ### 3.2. Contratos PHP (namespace `ScanOrderIa\Validation`)
 
@@ -145,5 +147,5 @@ Cruzar la información extraída de la fotografía (`ExtractionResult`: número 
 4. **Discrepancia de cantidad:** El pedido espera 2 unidades de SKU-A y solo se detecta 1. Devuelve `INVALID` con `QUANTITY_MISMATCH` (`expected: 2, actual: 1`).
 5. **Producto caducado:** El producto tiene `expirationDate = '2026-01-15'` y `referenceDate = '2026-12-13'`. Devuelve `INVALID` con `EXPIRED_PRODUCT` para ese SKU.
 6. **Integración con el parser GS1:** Un `ExtractionResult` con códigos GS1 crudos produce los `ExtractedProduct` esperados (SKU GTIN-14, lote, fechas); si los códigos no son GS1, el validador usa el dato crudo como SKU.
-7. **Validación integral E2E sobre las 9 muestras:** Al ejecutar el flujo completo desde las 9 imágenes de muestra (`sample_001`-`sample_009`) con `--reference-date=2026-12-15` contra el `orders.json` del `configDir`, los informes generados se comparan con los resultados esperados documentados en `tests/fixtures/ground_truth/README.md`. Resultado: 5 `valid`, 4 `invalid`, 0 `extraction_failed`.
+7. **Validación integral E2E sobre las 25 muestras:** Al ejecutar el flujo completo desde las 25 imágenes de muestra con `--reference-date=2026-12-15` contra el `orders.json` del `configDir` (18 pedidos), los informes generados se comparan con los resultados esperados documentados en `tests/fixtures/ground_truth/README.md`. Las 9 muestras originales: 5 `valid`, 4 `invalid`, 0 `extraction_failed`. Las 16 muestras adicionales: 8 `valid`, 8 `invalid`, 0 `extraction_failed`. Total: 13 `valid`, 12 `invalid`.
 8. **Canonicalización GTIN:** un SKU EAN-13 extraído de la captura coincide con una línea GTIN-14 del pedido, y viceversa, sin generar `MISSING_PRODUCT` ni `UNEXPECTED_PRODUCT`.

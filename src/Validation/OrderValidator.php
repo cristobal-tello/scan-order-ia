@@ -118,6 +118,7 @@ final class OrderValidator implements OrderValidatorInterface
         ksort($unexpectedBySku);
 
         foreach ($unexpectedBySku as $sku => $units) {
+            $sku = (string) $sku;
             $discrepancies[] = new ValidationDiscrepancy(
                 type: DiscrepancyType::UNEXPECTED_PRODUCT,
                 sku: $sku,

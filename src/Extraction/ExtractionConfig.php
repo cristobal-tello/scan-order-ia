@@ -19,6 +19,9 @@ final class ExtractionConfig
 
     public readonly int $decoderTimeoutSeconds;
 
+    /** @var list<string> Enabled product symbology names */
+    public readonly array $enabledProductSymbologies;
+
     /**
      * @param array<string, mixed> $data
      */
@@ -45,6 +48,8 @@ final class ExtractionConfig
         $this->orderBarcodeSymbology = $this->validSymbology($data, 'order_barcode.symbology');
         $this->yearPrefixDigits = $this->positiveInt($data, 'order_barcode.year_prefix_digits');
         $this->transitionDays = $this->nonNegativeInt($data, 'order_barcode.transition_days_into_new_year');
+
+        $this->enabledProductSymbologies = $this->parseProductSymbologies($data);
 
         $this->decoderTimeoutSeconds = $this->positiveInt($data, 'decoder.timeout_seconds');
     }
@@ -174,4 +179,65 @@ final class ExtractionConfig
         return $value;
     }
 
+    /**
+     * @param array<string, mixed> $data
+     * @return list<string>
+     */
+    private function parseProductSymbologies(array $data): array
+    {
+        $allProduct = Symbology::productFormats();
+
+        if (!array_key_exists('product_symbologies', $data)) {
+            return $allProduct;
+        }
+
+        $map = $data['product_symbologies'];
+        if (!is_array($map)) {
+            throw new InvalidConfigException('Config key "product_symbologies" must be an object.');
+        }
+
+        $mapKeys = array_keys($map);
+        sort($mapKeys);
+        $expectedKeys = $allProduct;
+        sort($expectedKeys);
+
+        if ($mapKeys !== $expectedKeys) {
+            $missing = array_diff($allProduct, $mapKeys);
+            $unknown = array_diff($mapKeys, $allProduct);
+            $parts = [];
+            if ($missing !== []) {
+                $parts[] = sprintf('missing: %s', implode(', ', $missing));
+            }
+            if ($unknown !== []) {
+                $parts[] = sprintf('unknown: %s', implode(', ', array_map('strval', $unknown)));
+            }
+            throw new InvalidConfigException(sprintf(
+                'product_symbologies must list all product symbologies (%s). %s',
+                implode(', ', $allProduct),
+                implode('; ', $parts),
+            ));
+        }
+
+        foreach ($map as $name => $enabled) {
+            if (!is_bool($enabled)) {
+                throw new InvalidConfigException(sprintf(
+                    'Config key "product_symbologies.%s" must be a boolean.',
+                    (string) $name,
+                ));
+            }
+        }
+
+        $enabled = [];
+        foreach ($allProduct as $symbology) {
+            if ($map[$symbology] === true) {
+                $enabled[] = $symbology;
+            }
+        }
+
+        if ($enabled === []) {
+            throw new InvalidConfigException('At least one product symbology must be enabled in product_symbologies.');
+        }
+
+        return $enabled;
+    }
 }

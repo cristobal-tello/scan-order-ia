@@ -214,7 +214,7 @@ final class ProcessCaptureCommand extends Command
             $this->writeJson($output, $outputData);
         } else {
             $table = new Table($output);
-            $table->setHeaders(['Image', 'Order', 'Status', 'Barcode', 'SKU', 'Batch', 'Expiry', 'Raw Data', 'Success']);
+            $table->setHeaders(['Image', 'Order', 'Status', 'Barcode', 'SKU', 'Batch', 'Mfg Date', 'Expiry', 'Raw Data', 'Success']);
 
             $validCount = 0;
             $failedCount = 0;
@@ -241,6 +241,7 @@ final class ProcessCaptureCommand extends Command
                         basename($res->capturedImage->path),
                         $res->extractionResult?->orderNumber ?? 'N/A',
                         $status,
+                        '-',
                         '-',
                         '-',
                         '-',
@@ -275,6 +276,7 @@ final class ProcessCaptureCommand extends Command
                             $barcodeCol,
                             $product->sku,
                             $product->batchOrSerial ?? '-',
+                            $product->manufacturingDate ?? '-',
                             $product->expirationDate ?? '-',
                             $rawDataCol,
                             $isFirst ? $successStr : '',

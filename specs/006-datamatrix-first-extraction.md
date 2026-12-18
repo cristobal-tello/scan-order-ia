@@ -101,6 +101,7 @@ Identificar automáticamente los productos presentes en una imagen mediante la l
 {
   "order_region": { "x": 0.40, "y": 0.0, "width": 0.60, "height": 0.50 },
   "order_barcode": { "symbology": "CODE-39", "year_prefix_digits": 2, "transition_days_into_new_year": 30 },
+  "product_symbologies": { "DataMatrix": true, "EAN-13": true, "EAN-8": true, "CODE-128": false },
   "decoder": { "timeout_seconds": 30 },
   "product_extraction": {
     "required_fields": ["gtin", "batch", "expiration_date"],

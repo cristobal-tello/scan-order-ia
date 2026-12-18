@@ -4,17 +4,19 @@
 Allowed symbologies are defined in FORMAT_MAP. PHP validates formats before
 invoking this script; FORMAT_MAP is the Python-side mapping to zxingcpp enums.
 
-With --preprocess, runs two internal passes concurrently and merges results:
+With --preprocess, runs three internal passes concurrently and merges results:
   0. Original image
   1. Adaptive threshold (fast local contrast via BoxBlur) — recovers codes
      under uneven lighting or low contrast.
+  2. Inverted grayscale with denoising — recovers small light-on-dark codes
+     (e.g. the left Data Matrix in sample_4464).
 """
 import argparse
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 import zxingcpp
 
 FORMAT_MAP = {
@@ -42,8 +44,8 @@ def parse_formats(formats_str):
     return combined
 
 
-def decode_image(img, formats=None):
-    kwargs = {}
+def decode_image(img, formats=None, try_denoise=False):
+    kwargs = {"try_denoise": try_denoise}
     if formats is not None:
         kwargs["formats"] = formats
     return zxingcpp.read_barcodes(img, **kwargs)
@@ -125,7 +127,7 @@ parser.add_argument(
 parser.add_argument(
     "--preprocess",
     action="store_true",
-    help="Also decode an adaptive-threshold variant and merge results",
+    help="Also decode adaptive-threshold and inverted variants and merge results",
 )
 args = parser.parse_args()
 
@@ -137,12 +139,16 @@ requested_formats = parse_formats(
 seen = {}
 
 if args.preprocess:
-    adaptive = adaptive_threshold(img.convert("L"))
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    gray = img.convert("L")
+    adaptive = adaptive_threshold(gray)
+    inverted = ImageOps.invert(gray)
+    with ThreadPoolExecutor(max_workers=3) as executor:
         original_future = executor.submit(decode_image, img, requested_formats)
         adaptive_future = executor.submit(decode_image, adaptive, requested_formats)
+        inverted_future = executor.submit(decode_image, inverted, requested_formats, True)
         collect(original_future.result(), seen)
         collect(adaptive_future.result(), seen)
+        collect(inverted_future.result(), seen)
 else:
     collect(decode_image(img, requested_formats), seen)
 

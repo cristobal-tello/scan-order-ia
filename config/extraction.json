@@ -10,6 +10,12 @@
         "year_prefix_digits": 2,
         "transition_days_into_new_year": 30
     },
+    "product_symbologies": {
+        "DataMatrix": true,
+        "EAN-13": true,
+        "EAN-8": true,
+        "CODE-128": false
+    },
     "decoder": {
         "timeout_seconds": 30
     }

@@ -36,7 +36,7 @@ scan-order-ia/
 │   └── zxing-decode.py
 ├── config/
 │   ├── devices.json
-│   ├── extraction.json
+│   ├── extraction.json  (incluye product_symbologies)
 │   └── logging.json
 ├── specs/
 │   ├── 000-project-setup.md
@@ -44,7 +44,8 @@ scan-order-ia/
 │   ├── 002-code-extraction.md
 │   ├── 003-order-validation.md
 │   ├── 004-telemetry-logging.md
-│   └── 005-cli-orchestrator.md
+│   ├── 005-cli-orchestrator.md
+│   └── 006-datamatrix-first-extraction.md
 ├── src/
 │   ├── Application/
 │   ├── Capture/

@@ -12,6 +12,12 @@ final class CodeExtractor implements CodeExtractorInterface
 {
     private readonly ClockInterface $clock;
 
+    /** @var list<string> */
+    private readonly array $enabledProductSymbologies;
+
+    /**
+     * @param list<string>|null $enabledProductSymbologies Symbologies to decode/accept. Defaults to all product formats.
+     */
     public function __construct(
         private readonly ImageCropperInterface $cropper,
         private readonly BarcodeDecoderInterface $decoder,
@@ -19,8 +25,10 @@ final class CodeExtractor implements CodeExtractorInterface
         private readonly BoundingBox $orderRegion,
         ?ClockInterface $clock = null,
         private readonly ProductCodeFilterInterface $productCodeFilter = new Gs1ProductCodeFilter(),
+        ?array $enabledProductSymbologies = null,
     ) {
         $this->clock = $clock ?? new SystemClock();
+        $this->enabledProductSymbologies = $enabledProductSymbologies ?? Symbology::productFormats();
     }
 
     public function extract(CapturedImage $image, ?\DateTimeImmutable $referenceDate = null): ExtractionResult
@@ -39,19 +47,19 @@ final class CodeExtractor implements CodeExtractorInterface
             );
             $orderCode = $this->orderValidator->findOrderCode($orderRegionCodes, $referenceDate);
 
-            // Pass 2: Full image — only allowed product symbologies
-            // (DataMatrix and EAN), original + adaptive threshold.
+            // Pass 2: Full image — enabled product symbologies, with preprocessing.
             $allCodes = $this->decoder->decode(
                 $image->path,
-                formats: Symbology::productFormats(),
+                formats: $this->enabledProductSymbologies,
                 preprocess: true,
             );
 
             $filter = $this->productCodeFilter;
+            $enabledSymbologies = $this->enabledProductSymbologies;
             $productCodes = array_values(array_filter(
                 $allCodes,
                 static fn (RawDecodedCode $c): bool => $c->data !== $orderCode->data
-                    && in_array($c->symbology, Symbology::productFormats(), true)
+                    && in_array($c->symbology, $enabledSymbologies, true)
                     && $filter->isProductCode($c),
             ));
 

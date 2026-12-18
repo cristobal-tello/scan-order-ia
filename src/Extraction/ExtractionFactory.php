@@ -32,6 +32,7 @@ final class ExtractionFactory
                 height: $config->orderRegionHeight,
             ),
             clock: $clock,
+            enabledProductSymbologies: $config->enabledProductSymbologies,
         );
     }
 }
